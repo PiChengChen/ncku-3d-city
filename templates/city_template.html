@@ -1,0 +1,924 @@
+<meta charset="utf-8">
+<title>NCKU Brick City</title>
+<style>
+  :root{
+    --bg:#0d1015; --panel:#161b23; --line:#252c38;
+    --ink:#e6ebf2; --dim:#8e9bb0; --accent:#e08a63;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:14px/1.5 ui-sans-serif,system-ui,"Noto Sans TC","PingFang TC",sans-serif;
+    overflow:hidden}
+  #stage{position:fixed;inset:0}
+  canvas{display:block}
+
+  #panel{position:fixed;top:14px;left:14px;width:278px;
+    max-height:calc(100vh - 28px);overflow-y:auto;
+    background:rgba(22,27,35,.94);border:1px solid var(--line);border-radius:12px;
+    padding:15px 15px 13px;backdrop-filter:blur(8px);
+    box-shadow:0 8px 30px rgba(0,0,0,.5)}
+  h1{margin:0 0 2px;font-size:15px}
+  .sub{margin:0 0 13px;font-size:11.5px;color:var(--dim)}
+
+  .grp{margin:0 0 6px;font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;
+    color:#6d7a8e;padding-top:11px;border-top:1px solid var(--line)}
+  .grp:first-of-type{padding-top:0;border-top:0}
+
+  .seg{display:flex;gap:5px;margin-bottom:11px}
+  .seg button{flex:1;padding:6px 0;font:inherit;font-size:12px;cursor:pointer;
+    background:#1e242e;color:var(--dim);border:1px solid var(--line);border-radius:7px}
+  .seg button[aria-pressed="true"]{background:var(--accent);color:#241009;
+    border-color:var(--accent);font-weight:600}
+
+  .swatches{display:flex;gap:7px;margin-bottom:11px}
+  .swatches button{flex:1;height:46px;border-radius:8px;cursor:pointer;padding:0;
+    border:2px solid var(--line);background-size:cover;background-position:center;
+    position:relative;overflow:hidden}
+  .swatches button[aria-pressed="true"]{border-color:var(--accent)}
+  .swatches span{position:absolute;left:0;right:0;bottom:0;font-size:9.5px;
+    background:rgba(10,12,16,.78);color:#dfe6ef;padding:1px 0;letter-spacing:.02em}
+
+  .row{margin-bottom:10px}
+  .row label{display:flex;justify-content:space-between;font-size:11.5px;
+    color:var(--dim);margin-bottom:4px}
+  .row label b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+  input[type=range]{width:100%;accent-color:var(--accent);height:16px}
+
+  .chk{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--dim);
+    margin-bottom:8px;cursor:pointer}
+  .chk input{accent-color:var(--accent);width:14px;height:14px;margin:0}
+
+  button.act{width:100%;padding:8px 0;margin-top:2px;font:inherit;font-size:12.5px;
+    font-weight:600;cursor:pointer;background:#1e242e;color:var(--accent);
+    border:1px solid var(--accent);border-radius:8px}
+  button.act:hover{background:var(--accent);color:#241009}
+
+  #hist{width:100%;height:50px;margin:4px 0 8px;display:block}
+  .stats{font-size:11.5px;color:var(--dim);font-variant-numeric:tabular-nums;
+    line-height:1.75}
+  .stats b{color:var(--ink)}
+  .cred{margin-top:11px;padding-top:10px;border-top:1px solid var(--line);
+    font-size:10.5px;color:#5f6b7d;line-height:1.6}
+
+  #legend{position:fixed;right:16px;bottom:16px;background:rgba(22,27,35,.94);
+    border:1px solid var(--line);border-radius:10px;padding:10px 12px;
+    font-size:11px;color:var(--dim)}
+  #bar{width:150px;height:9px;border-radius:5px;margin:5px 0 3px;
+    background:linear-gradient(90deg,#440154,#3b528b,#21918c,#5ec962,#fde725)}
+  .barlab{display:flex;justify-content:space-between;
+    font-variant-numeric:tabular-nums}
+</style>
+
+<div id="stage"></div>
+
+<div id="panel">
+  <h1>成大周邊 3D 量體</h1>
+  <p class="sub">OpenStreetMap footprint · 紅磚 PBR 材質<br>拖曳旋轉 · 滾輪縮放 · 右鍵平移</p>
+
+  <div class="grp">外牆材質</div>
+  <div class="swatches" id="tex">
+    <button data-tex="b051" aria-pressed="true"><span>清水紅磚</span></button>
+    <button data-tex="b042" aria-pressed="false"><span>風化舊磚</span></button>
+    <button data-tex="none" aria-pressed="false"><span>高度配色</span></button>
+  </div>
+  <div class="row" id="r-tile"><label>磚牆尺度 <b id="v-tile">1.25</b> m/貼圖</label>
+    <input type="range" id="tile" min="0.6" max="3.0" step="0.05" value="1.25"></div>
+  <div class="row" id="r-vary"><label>逐棟色調變化 <b id="v-vary">0.18</b></label>
+    <input type="range" id="vary" min="0" max="0.5" step="0.02" value="0.18"></div>
+
+  <div class="grp">高度機率模型</div>
+  <div class="seg" id="pdfs">
+    <button data-pdf="lognormal" aria-pressed="true">對數常態</button>
+    <button data-pdf="uniform" aria-pressed="false">均勻</button>
+    <button data-pdf="normal" aria-pressed="false">常態</button>
+  </div>
+  <div class="row" id="r-median"><label>中位數 <b id="v-median">10.0</b> m</label>
+    <input type="range" id="median" min="4" max="22" step="0.5" value="10"></div>
+  <div class="row" id="r-sigma"><label>離散度 σ <b id="v-sigma">0.55</b></label>
+    <input type="range" id="sigma" min="0.15" max="1.0" step="0.05" value="0.55"></div>
+  <div class="row" id="r-mean" style="display:none"><label>平均 <b id="v-mean">11.0</b> m</label>
+    <input type="range" id="mean" min="4" max="26" step="0.5" value="11"></div>
+  <div class="row" id="r-sd" style="display:none"><label>標準差 <b id="v-sd">6.0</b> m</label>
+    <input type="range" id="sd" min="1" max="12" step="0.5" value="6"></div>
+  <div class="row"><label>樓層對齊 <b id="v-floor">關</b></label>
+    <input type="range" id="floor" min="0" max="4" step="0.4" value="0"></div>
+
+  <canvas id="hist"></canvas>
+  <label class="chk"><input type="checkbox" id="useosm" checked>
+    OSM 有實測高度者優先採用</label>
+  <button class="act" id="reroll">↻ 重新抽樣（換一組隨機高度）</button>
+
+  <div class="grp">視角</div>
+  <div class="seg" id="views">
+    <button data-view="air" aria-pressed="true">鳥瞰</button>
+    <button data-view="block" aria-pressed="false">街廓</button>
+    <button data-view="street" aria-pressed="false">街景</button>
+  </div>
+  <div class="seg" id="views2">
+    <button data-view="exc" aria-pressed="false">挖土機</button>
+    <button data-view="doz" aria-pressed="false">推土機</button>
+    <button data-view="truck" aria-pressed="false">跟車</button>
+  </div>
+  <div class="row"><label>卡車車速 <b id="v-speed">28</b> km/h</label>
+    <input type="range" id="speed" min="5" max="60" step="1" value="28"></div>
+  <label class="chk"><input type="checkbox" id="showmach" checked> 顯示工程機具與工區</label>
+
+  <div class="grp">顯示</div>
+  <div class="row"><label>垂直誇張 <b id="v-zex">2.0</b>×</label>
+    <input type="range" id="zex" min="1" max="6" step="0.5" value="2"></div>
+  <label class="chk"><input type="checkbox" id="showroads" checked> 顯示道路</label>
+  <label class="chk"><input type="checkbox" id="spin" checked> 自動旋轉</label>
+
+  <div class="grp">統計</div>
+  <div class="stats" id="stats"></div>
+
+  <div class="cred">底圖 © OpenStreetMap 貢獻者（ODbL）<br>
+    磚牆材質 ambientCG.com（CC0 公眾領域）<br>
+    範圍中心 22.9968, 120.2173 · 2000 × 1600 m</div>
+</div>
+
+<div id="legend">
+  <span id="legtitle">外牆材質</span>
+  <div id="bar"></div>
+  <div class="barlab" id="leglab"><span>3 m</span><span>30 m</span></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script id="citydata" type="application/json">__CITY_DATA__</script>
+<script id="sitedata" type="application/json">__SITE_DATA__</script>
+<script>
+(function () {
+  "use strict";
+  const DATA = JSON.parse(document.getElementById("citydata").textContent);
+  const HMIN = 3, HMAX = 30;
+
+  /* 磚材貼圖（ambientCG, CC0；已縮成 512² 內嵌） */
+  const TEX = {
+    b051: { c: "__T051C__", n: "__T051N__", tile: 1.25, label: "清水紅磚 Bricks051" },
+    b042: { c: "__T042C__", n: "__T042N__", tile: 1.50, label: "風化舊磚 Bricks042" },
+  };
+
+  /* ---------------- 配色 ---------------- */
+  const STOPS = [[68,1,84],[59,82,139],[33,145,140],[94,201,98],[253,231,37]];
+  /** sRGB → 線性；渲染器輸出為 sRGB，頂點色必須先轉線性才不會整體偏亮 */
+  const lin = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+  function ramp(t, srgb) {
+    t = Math.min(1, Math.max(0, t));
+    const p = t * (STOPS.length - 1);
+    const i = Math.min(STOPS.length - 2, Math.floor(p));
+    const f = p - i, a = STOPS[i], b = STOPS[i + 1];
+    const c = [(a[0]+(b[0]-a[0])*f)/255,(a[1]+(b[1]-a[1])*f)/255,(a[2]+(b[2]-a[2])*f)/255];
+    return srgb ? c : c.map(lin);
+  }
+
+  /* ---------------- 亂數 / 機率模型 ---------------- */
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function gauss(r) {
+    let u = 0, v = 0;
+    while (u === 0) u = r();
+    while (v === 0) v = r();
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+  }
+  function drawHeight(r, P) {
+    for (let k = 0; k < 200; k++) {
+      let v;
+      if (P.pdf === "lognormal")    v = Math.exp(Math.log(P.median) + P.sigma * gauss(r));
+      else if (P.pdf === "uniform") v = HMIN + r() * (HMAX - HMIN);
+      else                          v = P.mean + P.sd * gauss(r);
+      if (v >= HMIN && v <= HMAX) {
+        if (P.floor > 0) v = Math.min(HMAX, Math.max(HMIN, Math.round(v / P.floor) * P.floor));
+        return v;
+      }
+    }
+    return 10;
+  }
+
+  /* ---------------- 場景 ---------------- */
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0d1015);
+  scene.fog = new THREE.Fog(0x11141a, 1500, 3800);
+
+  const camera = new THREE.PerspectiveCamera(40, 1, 1, 12000);
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.15;
+  document.getElementById("stage").appendChild(renderer.domElement);
+
+  scene.add(new THREE.HemisphereLight(0xb9cfee, 0x2a211a, 0.45));
+  const key = new THREE.DirectionalLight(0xffeacf, 0.85);
+  key.position.set(760, 1000, 420); scene.add(key);
+  const fill = new THREE.DirectionalLight(0x8fb4e8, 0.18);
+  fill.position.set(-700, 420, -650); scene.add(fill);
+
+  const W = DATA.meta.width, H = DATA.meta.height;
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(W, H),
+    new THREE.MeshStandardMaterial({ color: new THREE.Color(0x232935).convertSRGBToLinear(), roughness: 1 })
+  );
+  ground.rotation.x = -Math.PI / 2; ground.position.y = -0.4; scene.add(ground);
+
+  /* 貼圖載入 */
+  const loader = new THREE.TextureLoader();
+  const maps = {};
+  for (const k of Object.keys(TEX)) {
+    maps[k] = { c: loader.load(TEX[k].c), n: loader.load(TEX[k].n) };
+    maps[k].c.encoding = THREE.sRGBEncoding;
+    for (const t of [maps[k].c, maps[k].n]) {
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    }
+  }
+
+  /* ---------------- 道路 ---------------- */
+  (function buildRoads() {
+    const pos = [], idx = [];
+    let n = 0;
+    for (const r of DATA.roads) {
+      const L = r.l, hw = r.w / 2;
+      for (let i = 0; i < L.length - 1; i++) {
+        const [x0, y0] = L[i], [x1, y1] = L[i + 1];
+        let dx = x1 - x0, dy = y1 - y0;
+        const len = Math.hypot(dx, dy);
+        if (len < 0.01) continue;
+        dx /= len; dy /= len;
+        const px = -dy * hw, py = dx * hw;
+        pos.push(x0 + px, 0, -(y0 + py), x0 - px, 0, -(y0 - py),
+                 x1 - px, 0, -(y1 - py), x1 + px, 0, -(y1 + py));
+        idx.push(n, n + 1, n + 2, n, n + 2, n + 3);
+        n += 4;
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx); g.computeVertexNormals();
+    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({
+      color: new THREE.Color(0x555d6c).convertSRGBToLinear(), roughness: 0.97, side: THREE.DoubleSide }));
+    m.position.y = 0.15; m.name = "roads";
+    scene.add(m);
+  })();
+
+  /* ---------------- 建築：牆（貼圖）＋ 屋頂（水泥） ---------------- */
+  const P = { tex: "b051", tile: 1.25, vary: 0.18, pdf: "lognormal",
+              median: 10, sigma: 0.55, mean: 11, sd: 6, floor: 0,
+              seed: 42, useOsm: true, zex: 2, speed: 28 };
+  const heights = new Float32Array(DATA.buildings.length);
+  let walls = null, roofs = null;
+
+  function assignHeights() {
+    const r = mulberry32(P.seed);
+    let nOsm = 0;
+    DATA.buildings.forEach((b, i) => {
+      const s = drawHeight(r, P);
+      if (P.useOsm && b.o) { heights[i] = Math.min(HMAX, Math.max(HMIN, b.h)); nOsm++; }
+      else heights[i] = s;
+    });
+    return nOsm;
+  }
+
+  function dispose(m) {
+    if (!m) return;
+    scene.remove(m); m.geometry.dispose(); m.material.dispose();
+  }
+
+  function build() {
+    dispose(walls); dispose(roofs);
+    const brick = P.tex !== "none";
+    const tile = P.tile;
+
+    const wp = [], wuv = [], wc = [], wi = [];
+    const rp = [], rc = [], ri = [];
+    let nw = 0, nr = 0;
+    const jit = mulberry32(P.seed ^ 0x9e3779b9);
+
+    DATA.buildings.forEach((b, bi) => {
+      const ring = b.r;
+      if (ring.length < 3) return;
+      const hRaw = heights[bi], h = hRaw * P.zex;
+      const t = (hRaw - HMIN) / (HMAX - HMIN);
+
+      // 逐棟色調：磚材模式下為亮度/暖度微調，高度模式下為 viridis
+      let wall, roof;
+      if (brick) {
+        // 貼圖是相乘的，所以色調變化必須 ≤1，否則磚色會被洗白
+        const j = 1 - jit() * P.vary;
+        const warm = 1 + (jit() - 0.5) * P.vary * 0.5;
+        wall = [Math.min(1, j * warm), j, Math.min(1, j / warm)];
+        const rg = lin(0.33 + jit() * 0.13);
+        roof = [rg * 1.07, rg * 1.02, rg * 0.94];   // 偏暖的水泥屋頂
+      } else {
+        const c = ramp(t);
+        wall = [c[0] * 0.75, c[1] * 0.75, c[2] * 0.75];
+        roof = [Math.min(1, c[0] * 1.2 + .03), Math.min(1, c[1] * 1.2 + .03),
+                Math.min(1, c[2] * 1.2 + .03)];
+      }
+
+      // 側牆：UV 依實際公尺換算，磚縫尺度全城一致
+      let u = 0;
+      for (let i = 0; i < ring.length; i++) {
+        const a = ring[i], d = ring[(i + 1) % ring.length];
+        const seg = Math.hypot(d[0] - a[0], d[1] - a[1]);
+        if (seg < 1e-4) continue;
+        const u0 = u / tile, u1 = (u + seg) / tile, v1 = h / tile;
+        wp.push(a[0], 0, -a[1], d[0], 0, -d[1], d[0], h, -d[1], a[0], h, -a[1]);
+        wuv.push(u0, 0, u1, 0, u1, v1, u0, v1);
+        for (let k = 0; k < 4; k++) wc.push(wall[0], wall[1], wall[2]);
+        wi.push(nw, nw + 1, nw + 2, nw, nw + 2, nw + 3);
+        nw += 4; u += seg;
+      }
+
+      // 屋頂
+      const pts = ring.map((q) => new THREE.Vector2(q[0], q[1]));
+      let tris = [];
+      try { tris = THREE.ShapeUtils.triangulateShape(pts, []); } catch (e) {}
+      const base = nr;
+      for (const q of pts) { rp.push(q.x, h, -q.y); rc.push(roof[0], roof[1], roof[2]); }
+      nr += pts.length;
+      const cw = THREE.ShapeUtils.isClockWise(pts);
+      for (const tr of tris) {
+        if (cw) ri.push(base + tr[0], base + tr[1], base + tr[2]);
+        else    ri.push(base + tr[2], base + tr[1], base + tr[0]);
+      }
+    });
+
+    const gw = new THREE.BufferGeometry();
+    gw.setAttribute("position", new THREE.Float32BufferAttribute(wp, 3));
+    gw.setAttribute("uv", new THREE.Float32BufferAttribute(wuv, 2));
+    gw.setAttribute("color", new THREE.Float32BufferAttribute(wc, 3));
+    gw.setIndex(wi); gw.computeVertexNormals();
+    const mw = new THREE.MeshStandardMaterial({
+      vertexColors: true, side: THREE.DoubleSide,
+      roughness: brick ? 0.92 : 0.62, metalness: 0.0,
+    });
+    if (brick) {
+      mw.map = maps[P.tex].c;
+      mw.normalMap = maps[P.tex].n;
+      mw.normalScale = new THREE.Vector2(0.75, 0.75);
+    }
+    walls = new THREE.Mesh(gw, mw); scene.add(walls);
+
+    const gr = new THREE.BufferGeometry();
+    gr.setAttribute("position", new THREE.Float32BufferAttribute(rp, 3));
+    gr.setAttribute("color", new THREE.Float32BufferAttribute(rc, 3));
+    gr.setIndex(ri); gr.computeVertexNormals();
+    roofs = new THREE.Mesh(gr, new THREE.MeshStandardMaterial({
+      vertexColors: true, roughness: 0.95, side: THREE.DoubleSide }));
+    scene.add(roofs);
+
+    return (wi.length + ri.length) / 3;
+  }
+
+  /* ---------------- 長條圖 / 統計 ---------------- */
+  function drawHist() {
+    const cv = document.getElementById("hist");
+    const w = cv.clientWidth || 248, h = 50;
+    cv.width = w * devicePixelRatio; cv.height = h * devicePixelRatio;
+    cv.style.height = h + "px";
+    const g = cv.getContext("2d");
+    g.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+    g.clearRect(0, 0, w, h);
+    const B = 27, bins = new Array(B).fill(0);
+    for (const v of heights) {
+      const k = Math.floor((v - HMIN) / (HMAX - HMIN) * B);
+      bins[Math.min(B - 1, Math.max(0, k))]++;
+    }
+    const mx = Math.max(...bins, 1), bw = w / B;
+    bins.forEach((v, i) => {
+      let c;
+      if (P.tex === "none") c = ramp(i / (B - 1), true).map((x) => Math.round(x * 255));
+      else { const f = 0.45 + 0.55 * (i / (B - 1)); c = [Math.round(196*f+40), Math.round(96*f+26), Math.round(72*f+20)]; }
+      g.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
+      const bh = (v / mx) * (h - 3);
+      g.fillRect(i * bw + 0.5, h - bh, bw - 1, bh);
+    });
+  }
+
+  function updateStats(nOsm, tris) {
+    const s = Array.from(heights).sort((a, b) => a - b);
+    const pct = (p) => s[Math.floor(p * (s.length - 1))];
+    let vol = 0, area = 0;
+    DATA.buildings.forEach((b, i) => {
+      let A = 0;
+      for (let k = 0; k < b.r.length; k++) {
+        const a = b.r[k], d = b.r[(k + 1) % b.r.length];
+        A += a[0] * d[1] - d[0] * a[1];
+      }
+      A = Math.abs(A) / 2; area += A; vol += A * heights[i];
+    });
+    document.getElementById("stats").innerHTML =
+      `建築 <b>${DATA.buildings.length.toLocaleString()}</b> 棟` +
+      `（OSM 實測 <b>${nOsm.toLocaleString()}</b>）<br>` +
+      `中位高 <b>${pct(0.5).toFixed(1)}</b> m · P90 <b>${pct(0.9).toFixed(1)}</b> m<br>` +
+      `基底面積 <b>${(area / 10000).toFixed(1)}</b> 公頃<br>` +
+      `總量體 <b>${(vol / 1e6).toFixed(2)}</b> 百萬 m³<br>` +
+      `外牆面積 <b>${(perimArea() / 10000).toFixed(1)}</b> 公頃<br>` +
+      `三角面 <b>${Math.round(tris).toLocaleString()}</b>`;
+  }
+  function perimArea() {
+    let s = 0;
+    DATA.buildings.forEach((b, i) => {
+      let p = 0;
+      for (let k = 0; k < b.r.length; k++) {
+        const a = b.r[k], d = b.r[(k + 1) % b.r.length];
+        p += Math.hypot(d[0] - a[0], d[1] - a[1]);
+      }
+      s += p * heights[i];
+    });
+    return s;
+  }
+
+  function updateLegend() {
+    const brick = P.tex !== "none";
+    document.getElementById("legtitle").textContent = brick ? TEX[P.tex].label : "建築高度";
+    document.getElementById("bar").style.background = brick
+      ? "linear-gradient(90deg,#6b3524,#a8482f,#c2603c,#d8825a)"
+      : "linear-gradient(90deg,#440154,#3b528b,#21918c,#5ec962,#fde725)";
+    document.getElementById("leglab").style.visibility = brick ? "hidden" : "visible";
+  }
+
+  function rebuild() {
+    const nOsm = assignHeights();
+    const tris = build();
+    drawHist(); updateStats(nOsm, tris); updateLegend();
+    // 機具保持 1:1 真實尺寸；垂直誇張只作用在建築上
+  }
+
+  /* ================= 工程機具 ================= */
+  const SITE = JSON.parse(document.getElementById("sitedata").textContent);
+
+  const MAT = (hex, rough, metal) => new THREE.MeshStandardMaterial({
+    color: new THREE.Color(hex).convertSRGBToLinear(),
+    roughness: rough === undefined ? 0.72 : rough,
+    metalness: metal === undefined ? 0.12 : metal,
+  });
+  const C = {
+    yellow: MAT(0xe0a516, 0.62, 0.22),
+    yellowD: MAT(0xb8830f, 0.66, 0.2),
+    steel:  MAT(0x4a4f57, 0.55, 0.55),
+    track:  MAT(0x2b2e33, 0.85, 0.25),
+    glass:  MAT(0x223440, 0.25, 0.35),
+    tyre:   MAT(0x1e2024, 0.92, 0.05),
+    red:    MAT(0xa8352a, 0.6, 0.25),
+    white:  MAT(0xcfd4da, 0.6, 0.15),
+    spoil:  MAT(0x6b5a48, 0.98, 0.0),
+    spoilD: MAT(0x574839, 0.98, 0.0),
+  };
+  const bx = (w, h, d, m, x, y, z) => {
+    const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+    o.position.set(x || 0, y || 0, z || 0);
+    return o;
+  };
+  const cyl = (r, len, m, axis) => {
+    const o = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 14), m);
+    if (axis === "z") o.rotation.x = Math.PI / 2;
+    if (axis === "x") o.rotation.z = Math.PI / 2;
+    return o;
+  };
+
+  /* 土石堆：低多邊形不規則錐堆 */
+  function spoilHeap(rx, rz, h, seed, mat) {
+    const g = new THREE.ConeGeometry(1, 1, 9, 2);
+    const pos = g.attributes.position;
+    const r = mulberry32(seed);
+    for (let i = 0; i < pos.count; i++) {
+      const k = 0.78 + r() * 0.44;
+      pos.setX(i, pos.getX(i) * k);
+      pos.setZ(i, pos.getZ(i) * k);
+      pos.setY(i, pos.getY(i) * (0.85 + r() * 0.3));
+    }
+    g.computeVertexNormals();
+    const m = new THREE.Mesh(g, mat || C.spoil);
+    m.scale.set(rx, h, rz);
+    m.position.y = h / 2;
+    return m;
+  }
+
+  /* ---- 挖土機：底盤 + 可迴轉上部 + 三節臂 ---- */
+  function makeExcavator() {
+    const root = new THREE.Group();
+    root.add(bx(4.6, 0.95, 0.95, C.track, 0, 0.48, 1.15));
+    root.add(bx(4.6, 0.95, 0.95, C.track, 0, 0.48, -1.15));
+    root.add(bx(3.4, 0.4, 2.6, C.steel, 0, 1.05, 0));
+
+    const house = new THREE.Group();       // 上部迴轉體
+    house.position.y = 1.25;
+    house.add(bx(3.1, 1.5, 2.5, C.yellow, -0.55, 0.75, 0));
+    house.add(bx(0.9, 1.25, 2.3, C.yellowD, -2.25, 0.62, 0));   // 配重
+    const cab = bx(1.35, 1.7, 1.25, C.yellow, 0.95, 0.95, -0.6);
+    house.add(cab);
+    house.add(bx(1.2, 1.2, 1.1, C.glass, 1.06, 1.05, -0.66));
+    house.add(bx(2.6, 0.35, 0.9, C.yellowD, -0.4, 1.6, 0.55)); // 引擎罩
+
+    const boom = new THREE.Group();        // 大臂
+    boom.position.set(1.25, 1.05, 0);
+    const bl = 4.0;
+    boom.add(bx(bl, 0.5, 0.55, C.yellow, bl / 2, 0, 0));
+    boom.add(cyl(0.16, 2.4, C.steel, "x").translateX(1.3).translateY(0.45));
+
+    const stick = new THREE.Group();       // 小臂
+    stick.position.set(bl, 0, 0);
+    const sl = 2.5;
+    stick.add(bx(sl, 0.42, 0.44, C.yellow, sl / 2, 0, 0));
+
+    const bucket = new THREE.Group();      // 鏟斗
+    bucket.position.set(sl, 0, 0);
+    bucket.add(bx(1.05, 0.85, 1.25, C.yellowD, 0.35, -0.3, 0));
+    bucket.add(bx(0.28, 0.5, 1.25, C.steel, 0.92, -0.6, 0));
+    for (let i = -2; i <= 2; i++)
+      bucket.add(bx(0.3, 0.12, 0.11, C.steel, 1.06, -0.78, i * 0.26));
+
+    stick.add(bucket); boom.add(stick); house.add(boom); root.add(house);
+    root.userData = { house, boom, stick, bucket };
+    return root;
+  }
+
+  /* ---- 推土機：履帶 + 推土鏟 + 後方鬆土器 ---- */
+  function makeBulldozer() {
+    const root = new THREE.Group();
+    root.add(bx(4.4, 1.1, 1.05, C.track, -0.2, 0.55, 1.3));
+    root.add(bx(4.4, 1.1, 1.05, C.track, -0.2, 0.55, -1.3));
+    root.add(bx(3.4, 1.15, 2.4, C.yellow, -0.3, 1.45, 0));
+    root.add(bx(1.5, 1.5, 1.7, C.yellow, -1.05, 2.6, 0));
+    root.add(bx(1.25, 1.0, 1.5, C.glass, -1.0, 2.75, 0));
+    root.add(bx(1.9, 0.7, 1.7, C.yellowD, 1.0, 1.9, 0));       // 引擎罩
+    root.add(cyl(0.13, 0.9, C.steel).translateX(0.6).translateY(2.6)); // 排氣管
+
+    const blade = new THREE.Group();
+    blade.position.set(2.35, 0, 0);
+    blade.add(bx(0.36, 1.35, 3.7, C.yellow, 0, 0.85, 0));
+    blade.add(bx(0.48, 0.3, 3.7, C.steel, 0.05, 0.16, 0));     // 刃口
+    blade.add(bx(1.9, 0.22, 0.22, C.steel, -0.9, 0.6, 1.15));
+    blade.add(bx(1.9, 0.22, 0.22, C.steel, -0.9, 0.6, -1.15));
+    root.add(blade);
+
+    const ripper = new THREE.Group();
+    ripper.position.set(-2.5, 0, 0);
+    ripper.add(bx(0.9, 0.3, 2.0, C.steel, 0, 1.3, 0));
+    for (const z of [-0.6, 0, 0.6]) ripper.add(bx(0.22, 1.4, 0.2, C.steel, 0.2, 0.75, z));
+    root.add(ripper);
+
+    root.userData = { blade, ripper };
+    return root;
+  }
+
+  /* ---- 砂石車：駕駛室 + 車斗 + 土石載重 + 六輪 ---- */
+  function makeTruck() {
+    const root = new THREE.Group();
+    root.add(bx(8.4, 0.42, 2.35, C.steel, 0, 1.0, 0));         // 大樑
+
+    const cabG = new THREE.Group();
+    cabG.add(bx(2.3, 2.05, 2.45, C.red, 2.85, 2.25, 0));
+    cabG.add(bx(0.16, 1.05, 2.15, C.glass, 4.02, 2.75, 0));    // 擋風玻璃
+    cabG.add(bx(1.9, 0.9, 0.12, C.glass, 2.8, 2.7, 1.24));
+    cabG.add(bx(1.9, 0.9, 0.12, C.glass, 2.8, 2.7, -1.24));
+    cabG.add(bx(0.4, 0.5, 2.5, C.steel, 4.15, 1.5, 0));        // 保險桿
+    cabG.add(bx(0.25, 0.3, 0.35, C.white, 4.2, 1.95, 0.95));
+    cabG.add(bx(0.25, 0.3, 0.35, C.white, 4.2, 1.95, -0.95));
+    root.add(cabG);
+
+    // 車斗（五片組成的開口箱）
+    const bed = new THREE.Group();
+    bed.position.set(-1.4, 0, 0);
+    bed.add(bx(5.0, 0.22, 2.45, C.steel, 0, 1.32, 0));
+    bed.add(bx(5.0, 1.25, 0.14, C.red, 0, 1.95, 1.2));
+    bed.add(bx(5.0, 1.25, 0.14, C.red, 0, 1.95, -1.2));
+    bed.add(bx(0.14, 1.35, 2.45, C.red, 2.45, 2.0, 0));
+    bed.add(bx(0.14, 1.25, 2.45, C.red, -2.45, 1.95, 0));      // 後擋板
+    // 載重：土石堆疊出高於車斗的堆頭
+    const load = new THREE.Group();
+    load.position.set(0, 1.43, 0);
+    load.add(bx(4.7, 0.55, 2.2, C.spoilD, 0, 0.27, 0));
+    load.add(spoilHeap(1.5, 1.0, 0.95, 11, C.spoil).translateX(-0.9).translateY(0.5));
+    load.add(spoilHeap(1.7, 1.1, 1.15, 23, C.spoil).translateX(0.7).translateY(0.5));
+    load.add(spoilHeap(0.8, 0.6, 0.55, 31, C.spoilD).translateX(1.8).translateY(0.5));
+    bed.add(load);
+    root.add(bed);
+
+    const wheels = [];
+    for (const x of [2.9, -1.05, -2.35]) {
+      for (const z of [1.28, -1.28]) {
+        const g = new THREE.Group();
+        g.position.set(x, 0.62, z);
+        g.rotation.x = Math.PI / 2;
+        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.42, 16), C.tyre);
+        w.rotation.x = Math.PI / 2;
+        const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.44, 10), C.white);
+        hub.rotation.x = Math.PI / 2;
+        g.add(w); g.add(hub);
+        root.add(g); wheels.push(g);
+      }
+    }
+    root.userData = { wheels, load };
+    return root;
+  }
+
+  /* ---- 工區地面標示：橘色圈，鳥瞰時才找得到機具 ---- */
+  function siteRing(x, z, r) {
+    const g = new THREE.Mesh(
+      new THREE.RingGeometry(r * 0.955, r, 48),
+      new THREE.MeshBasicMaterial({
+        color: new THREE.Color(0xff8b3d).convertSRGBToLinear(),
+        transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false,
+      }));
+    g.rotation.x = -Math.PI / 2;
+    g.position.set(x, 0.3, z);
+    rings.push(g);
+    return g;
+  }
+
+  /* ---- 組裝到場景 ---- */
+  const rings = [];
+  const machines = new THREE.Group();
+  machines.name = "machines";
+  scene.add(machines);
+
+  const exc = makeExcavator();
+  exc.position.set(SITE.excavator.x, 0, -SITE.excavator.y);
+  exc.rotation.y = THREE.MathUtils.degToRad(SITE.excavator.heading) + Math.PI / 2;
+  machines.add(exc);
+  machines.add(siteRing(SITE.excavator.x, -SITE.excavator.y, 22));
+  // 挖土機旁的土方堆
+  for (const [dx, dz, s, sd] of [[-7, 5, 1.0, 3], [-10, -3, 1.35, 5], [5, 8, 0.8, 9]])
+    machines.add(spoilHeap(3.2 * s, 2.6 * s, 1.9 * s, sd)
+      .translateX(SITE.excavator.x + dx).translateZ(-SITE.excavator.y + dz));
+
+  const dozer = makeBulldozer();
+  const dozerBase = new THREE.Vector3(SITE.bulldozer.x, 0, -SITE.bulldozer.y);
+  dozer.position.copy(dozerBase);
+  dozer.rotation.y = THREE.MathUtils.degToRad(SITE.bulldozer.heading) + Math.PI / 2;
+  machines.add(dozer);
+  machines.add(siteRing(SITE.bulldozer.x, -SITE.bulldozer.y, 22));
+  for (const [dx, dz, s, sd] of [[9, 4, 1.1, 13], [11, -5, 0.9, 17]])
+    machines.add(spoilHeap(3.0 * s, 2.4 * s, 1.6 * s, sd)
+      .translateX(SITE.bulldozer.x + dx).translateZ(-SITE.bulldozer.y + dz));
+
+  const truck = makeTruck();
+  machines.add(truck);
+
+  /* ---- 卡車路線：弧長參數化，端點折返 ---- */
+  const RP = SITE.route.line.map((p) => new THREE.Vector2(p[0], p[1]));
+  const RCUM = [0];
+  for (let i = 1; i < RP.length; i++)
+    RCUM.push(RCUM[i - 1] + RP[i].distanceTo(RP[i - 1]));
+  const RLEN = RCUM[RCUM.length - 1];
+
+  function routeAt(s) {
+    s = Math.min(RLEN, Math.max(0, s));
+    let i = 1;
+    while (i < RCUM.length - 1 && RCUM[i] < s) i++;
+    const t = (s - RCUM[i - 1]) / Math.max(1e-6, RCUM[i] - RCUM[i - 1]);
+    const a = RP[i - 1], b = RP[i];
+    return {
+      x: a.x + (b.x - a.x) * t,
+      y: a.y + (b.y - a.y) * t,
+      ang: Math.atan2(b.y - a.y, b.x - a.x),
+    };
+  }
+
+  const truckState = { s: RLEN * 0.25, dir: 1, pause: 0 };
+  const truckPos = new THREE.Vector3();
+
+  function stepTruck(dt, speed) {
+    if (truckState.pause > 0) {          // 端點折返時稍作停頓
+      truckState.pause -= dt;
+    } else {
+      truckState.s += speed * dt * truckState.dir;
+      if (truckState.s >= RLEN) {
+        truckState.s = RLEN; truckState.dir = -1; truckState.pause = 1.2;
+      } else if (truckState.s <= 0) {
+        truckState.s = 0; truckState.dir = 1; truckState.pause = 1.2;
+      }
+    }
+    const p = routeAt(truckState.s);
+    // 靠右行駛：往法線方向偏移半個車道
+    const lane = (SITE.route.width / 4 + 0.4) * truckState.dir;
+    const nx = Math.sin(p.ang) * lane, ny = -Math.cos(p.ang) * lane;
+    truck.position.set(p.x + nx, 0, -(p.y + ny));
+    truck.rotation.y = p.ang + (truckState.dir > 0 ? 0 : Math.PI);
+    truckPos.copy(truck.position);
+    if (truckState.pause <= 0) {
+      const spin = (speed * dt) / 0.62;
+      for (const w of truck.userData.wheels) w.rotation.y -= spin * truckState.dir;
+    }
+  }
+
+  /* ---- 機具動作循環 ---- */
+  function stepMachines(t, dt, speed) {
+    // 挖土機：迴轉 → 下鏟 → 挖 → 迴轉卸料，週期 11 秒
+    // 挖掘循環 12 秒：下鏟挖取 → 舉起迴轉 → 卸料 → 迴轉歸位
+    const u = (t % 12) / 12;
+    const ud = exc.userData;
+    const ease = (a) => a * a * (3 - 2 * a);
+    let load, slew, dump;
+    if (u < 0.34) {                    // 挖取：鏟斗由地面刮起
+      load = ease(u / 0.34); slew = 0; dump = 0;
+    } else if (u < 0.58) {             // 帶土迴轉
+      load = 1; slew = ease((u - 0.34) / 0.24); dump = 0;
+    } else if (u < 0.72) {             // 卸料
+      load = 1; slew = 1; dump = ease((u - 0.58) / 0.14);
+    } else if (u < 0.9) {              // 迴轉歸位
+      load = 1; slew = 1 - ease((u - 0.72) / 0.18); dump = 1 - ease((u - 0.58) / 0.32);
+    } else {                           // 放臂準備下一斗
+      load = 1 - ease((u - 0.9) / 0.1); slew = 0; dump = 0;
+    }
+    ud.house.rotation.y = slew * 1.35;
+    ud.boom.rotation.z = 0.35 + load * 0.27;      // 大臂上揚
+    ud.stick.rotation.z = -1.70 + load * 0.53;    // 小臂下垂再收回
+    ud.bucket.rotation.z = -0.20 - load * 0.90 + dump * 1.6;
+
+    // 推土機：前進推土（鏟刀落地）→ 抬刀倒車，週期 14 秒
+    const v = (t % 14) / 14;
+    const push = v < 0.6;
+    const adv = push ? (v / 0.6) * 14 : (1 - (v - 0.6) / 0.4) * 14;
+    const dirv = new THREE.Vector3(Math.cos(dozer.rotation.y), 0, -Math.sin(dozer.rotation.y));
+    dozer.position.copy(dozerBase).addScaledVector(dirv, adv);
+    dozer.userData.blade.position.y = push ? 0 : 0.75;
+    dozer.userData.blade.rotation.z = push ? 0 : -0.12;
+    dozer.userData.ripper.position.y = push ? 0.5 : 0;
+
+    stepTruck(dt, speed);
+  }
+
+  /* ---------------- 相機 ---------------- */
+  const cam = { theta: -0.9, phi: 1.02, dist: 2100, target: new THREE.Vector3(0,0,0) };
+  function apply() {
+    const p = Math.min(Math.max(cam.phi, 0.08), Math.PI / 2 - 0.02);
+    camera.position.set(
+      cam.target.x + cam.dist * Math.sin(p) * Math.cos(cam.theta),
+      cam.target.y + cam.dist * Math.cos(p),
+      cam.target.z + cam.dist * Math.sin(p) * Math.sin(cam.theta));
+    camera.lookAt(cam.target);
+  }
+  const el = renderer.domElement;
+  el.style.touchAction = "none";
+  el.addEventListener("contextmenu", (e) => e.preventDefault());
+  let drag = null;
+  el.addEventListener("pointerdown", (e) => {
+    drag = { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey };
+    el.setPointerCapture(e.pointerId);
+  });
+  el.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (drag.pan) {
+      const k = cam.dist * 0.0009;
+      cam.target.x -= (dx * Math.sin(cam.theta) + dy * Math.cos(cam.theta)) * k;
+      cam.target.z -= (-dx * Math.cos(cam.theta) + dy * Math.sin(cam.theta)) * k;
+    } else { cam.theta -= dx * 0.005; cam.phi -= dy * 0.005; }
+    drag.x = e.clientX; drag.y = e.clientY;
+  });
+  ["pointerup","pointercancel","pointerleave"].forEach((t) =>
+    el.addEventListener(t, () => { drag = null; }));
+  el.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    cam.dist = Math.min(6000, Math.max(60, cam.dist * (1 + Math.sign(e.deltaY) * 0.09)));
+  }, { passive: false });
+
+  /* ---------------- UI ---------------- */
+  function slider(id, key, dec, fmt) {
+    const inp = document.getElementById(id), out = document.getElementById("v-" + id);
+    inp.addEventListener("input", () => {
+      P[key] = parseFloat(inp.value);
+      out.textContent = fmt ? fmt(P[key]) : P[key].toFixed(dec);
+      rebuild();
+    });
+  }
+  slider("tile", "tile", 2);
+  slider("vary", "vary", 2);
+  slider("median", "median", 1);
+  slider("sigma", "sigma", 2);
+  slider("mean", "mean", 1);
+  slider("sd", "sd", 1);
+  slider("floor", "floor", 1, (v) => (v > 0 ? v.toFixed(1) + " m" : "關"));
+  slider("zex", "zex", 1);
+
+  document.querySelectorAll("#tex button").forEach((b) => {
+    b.style.backgroundImage = TEX[b.dataset.tex] ? `url(${TEX[b.dataset.tex].c})` : "";
+    if (b.dataset.tex === "none")
+      b.style.background = "linear-gradient(150deg,#440154,#21918c,#fde725)";
+    b.addEventListener("click", () => {
+      document.querySelectorAll("#tex button")
+        .forEach((o) => o.setAttribute("aria-pressed", String(o === b)));
+      P.tex = b.dataset.tex;
+      const brick = P.tex !== "none";
+      document.getElementById("r-tile").style.display = brick ? "" : "none";
+      if (brick) {
+        P.tile = TEX[P.tex].tile;
+        document.getElementById("tile").value = P.tile;
+        document.getElementById("v-tile").textContent = P.tile.toFixed(2);
+      }
+      rebuild();
+    });
+  });
+
+  document.querySelectorAll("#pdfs button").forEach((b) => {
+    b.addEventListener("click", () => {
+      document.querySelectorAll("#pdfs button")
+        .forEach((o) => o.setAttribute("aria-pressed", String(o === b)));
+      P.pdf = b.dataset.pdf;
+      const ln = P.pdf === "lognormal", nm = P.pdf === "normal";
+      document.getElementById("r-median").style.display = ln ? "" : "none";
+      document.getElementById("r-sigma").style.display = ln ? "" : "none";
+      document.getElementById("r-mean").style.display = nm ? "" : "none";
+      document.getElementById("r-sd").style.display = nm ? "" : "none";
+      rebuild();
+    });
+  });
+
+  const VIEWS = {
+    air:    { dist: 2100, phi: 1.02, theta: -0.90, t: [0, 0, 0] },
+    block:  { dist: 560,  phi: 1.18, theta: -0.75, t: [-880, 0, -420] },
+    street: { dist: 105,  phi: 1.47, theta: -0.55, t: [-950, 12, -450] },
+    exc:    { dist: 34,   phi: 1.28, theta: -0.9,
+              t: [SITE.excavator.x, 4, -SITE.excavator.y] },
+    doz:    { dist: 30,   phi: 1.27, theta: 0.5,
+              t: [SITE.bulldozer.x, 4, -SITE.bulldozer.y] },
+    truck:  { dist: 21,   phi: 1.37, theta: -0.6, follow: true, t: [0, 3, 0] },
+  };
+  let follow = false, trackDozer = false;
+  document.querySelectorAll("#views button, #views2 button").forEach((b) => {
+    b.addEventListener("click", () => {
+      document.querySelectorAll("#views button, #views2 button")
+        .forEach((o) => o.setAttribute("aria-pressed", String(o === b)));
+      const v = VIEWS[b.dataset.view];
+      cam.dist = v.dist; cam.phi = v.phi; cam.theta = v.theta;
+      follow = !!v.follow;
+      trackDozer = b.dataset.view === "doz";
+      if (trackDozer) {
+        // 轉到推土鏟那一側：apply() 的方位角約定下，機身正前方即 −rotation.y
+        cam.theta = -dozer.rotation.y + 0.75;
+        cam.target.set(dozer.position.x, 2.2, dozer.position.z);
+      }
+      if (follow) {                       // 立刻切到車尾正後方，不做長距離轉場
+        cam.theta = Math.PI - truck.rotation.y;
+        cam.target.set(truckPos.x, 2.3, truckPos.z);
+      } else if (!trackDozer) {
+        cam.target.set(v.t[0], v.t[1], v.t[2]);
+      }
+    });
+  });
+
+  document.getElementById("speed").addEventListener("input", (e) => {
+    P.speed = parseFloat(e.target.value);
+    document.getElementById("v-speed").textContent = P.speed;
+  });
+  document.getElementById("showmach").addEventListener("change", (e) => {
+    machines.visible = e.target.checked; });
+
+  document.getElementById("useosm").addEventListener("change", (e) => {
+    P.useOsm = e.target.checked; rebuild(); });
+  document.getElementById("reroll").addEventListener("click", () => {
+    P.seed = (Math.random() * 1e9) | 0; rebuild(); });
+  document.getElementById("showroads").addEventListener("change", (e) => {
+    const r = scene.getObjectByName("roads");
+    if (r) r.visible = e.target.checked; });
+  let spinning = true;
+  document.getElementById("spin").addEventListener("change", (e) => {
+    spinning = e.target.checked; });
+
+  /* ---------------- 迴圈 ---------------- */
+  function resize() {
+    camera.aspect = innerWidth / innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth, innerHeight);
+  }
+  addEventListener("resize", resize);
+  resize(); rebuild();
+  const clock = new THREE.Clock();
+  (function loop() {
+    requestAnimationFrame(loop);
+    const dt = Math.min(0.1, clock.getDelta());
+    const t = clock.elapsedTime;
+    if (machines.visible) stepMachines(t, dt, P.speed / 3.6);   // km/h → m/s
+    if (follow && !drag) {
+      const k = 1 - Math.pow(0.0001, dt);      // 與幀率無關的平滑係數
+      cam.target.lerp(new THREE.Vector3(truckPos.x, 2.3, truckPos.z), k);
+      // apply() 的方位角約定：offset ∝ (cosθ, ·, sinθ)，車尾方向即 π − 車頭角
+      const want = Math.PI - truck.rotation.y;
+      const d = ((want - cam.theta + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+      cam.theta += d * (1 - Math.pow(0.02, dt));
+      cam.phi += (1.37 - cam.phi) * k;
+    } else if (trackDozer && !drag) {
+      cam.target.lerp(new THREE.Vector3(dozer.position.x, 2.2, dozer.position.z),
+                      1 - Math.pow(0.02, dt));
+    } else if (spinning && !drag) {
+      cam.theta += 0.00055;
+    }
+    // 工區標示圈：靠近淡出，拉遠則放大，鳥瞰時才找得到機具
+    const ro = Math.min(0.6, Math.max(0, (cam.dist - 80) / 420));
+    const rs = 1 + cam.dist / 620;
+    for (const g of rings) { g.material.opacity = ro; g.scale.setScalar(rs); }
+    apply();
+    renderer.render(scene, camera);
+  })();
+})();
+</script>

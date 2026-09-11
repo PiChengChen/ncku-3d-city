@@ -1,0 +1,15 @@
+# 建置產物：模型檔可由 src/ 的腳本重新產生
+out/
+
+# 1K 全套 PBR 貼圖由 src/fetch_textures.py 下載，不入版控
+textures/full/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# 作業系統
+.DS_Store
+Thumbs.db

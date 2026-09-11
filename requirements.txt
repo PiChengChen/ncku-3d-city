@@ -1,0 +1,6 @@
+# 3D 幾何與網格處理
+trimesh>=4.0
+numpy>=1.24
+shapely>=2.0
+mapbox-earcut>=1.0     # 屋頂多邊形三角化
+pillow>=10.0           # 貼圖讀寫（city_brick.py / fetch_textures.py）
