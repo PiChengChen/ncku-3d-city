@@ -606,15 +606,30 @@
     const wheels = [];
     for (const x of [2.9, -1.05, -2.35]) {
       for (const z of [1.28, -1.28]) {
-        const g = new THREE.Group();
-        g.position.set(x, 0.62, z);
-        g.rotation.x = Math.PI / 2;
-        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.42, 16), C.tyre);
-        w.rotation.x = Math.PI / 2;
-        const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.44, 10), C.white);
-        hub.rotation.x = Math.PI / 2;
-        g.add(w); g.add(hub);
-        root.add(g); wheels.push(g);
+        // 外層只負責擺位與把輪軸轉成橫向：Rx(90°) 把圓柱的 +y 軸映到車身 +z
+        const axle = new THREE.Group();
+        axle.position.set(x, 0.62, z);
+        axle.rotation.x = Math.PI / 2;
+        // 內層只負責繞自身軸自轉。兩件事拆成兩層，才不會擠在同一組尤拉角裡變成翻滾
+        const spin = new THREE.Group();
+        axle.add(spin);
+
+        spin.add(new THREE.Mesh(
+          new THREE.CylinderGeometry(0.62, 0.62, 0.42, 18), C.tyre));
+        spin.add(new THREE.Mesh(
+          new THREE.CylinderGeometry(0.27, 0.27, 0.47, 12), C.white));
+        // 光滑圓柱繞自身軸轉是看不出來的，輪輻提供徑向特徵讓轉動看得見
+        const out = z > 0 ? 1 : -1;          // 朝車外的那一面
+        for (let k = 0; k < 5; k++) {
+          const a = (k * Math.PI * 2) / 5;
+          const spoke = new THREE.Mesh(
+            new THREE.BoxGeometry(0.44, 0.08, 0.12), C.white);
+          spoke.position.set(Math.cos(a) * 0.34, 0.22 * out, Math.sin(a) * 0.34);
+          spoke.rotation.y = -a;             // 讓長邊指向半徑方向
+          spin.add(spoke);
+        }
+        root.add(axle);
+        wheels.push(spin);
       }
     }
     root.userData = { wheels, load };
@@ -706,8 +721,10 @@
     truck.rotation.y = p.ang + (truckState.dir > 0 ? 0 : Math.PI);
     truckPos.copy(truck.position);
     if (truckState.pause <= 0) {
-      const spin = (speed * dt) / 0.62;
-      for (const w of truck.userData.wheels) w.rotation.y -= spin * truckState.dir;
+      // 折返時整台車已經轉 180°（上一行），所以車身自己的座標系永遠是「往前開」，
+      // 輪子的轉向不可以再乘 dir，否則回程會變成倒轉
+      const roll = (speed * dt) / 0.62;      // 弧長 ÷ 輪半徑 = 轉角
+      for (const w of truck.userData.wheels) w.rotation.y -= roll;
     }
   }
 
