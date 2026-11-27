@@ -19,6 +19,7 @@ build_viewer.py — 把城市資料與磚材貼圖內嵌進 HTML 模板，產出
 import argparse
 import base64
 import os
+import re
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -42,6 +43,8 @@ def main():
     p.add_argument("--site", default="data/site.json")
     p.add_argument("--ground", default="data/ground.json")
     p.add_argument("--out", default="docs/index.html")
+    p.add_argument("--inline-three", metavar="three.min.js", default=None,
+                   help="把 three.js（r128）直接內嵌進 HTML，產物完全離線可開、不需連網")
     a = p.parse_args()
 
     rel = lambda q: q if os.path.isabs(q) else os.path.join(HERE, q)
@@ -64,6 +67,18 @@ def main():
         if key not in html:
             raise SystemExit(f"模板缺少佔位字串 {key}")
         html = html.replace(key, val)
+
+    if a.inline_three:
+        cdn = '<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>'
+        if cdn not in html:
+            raise SystemExit("模板裡找不到 three.js 的 CDN 標籤")
+        lib = open(rel(a.inline_three), encoding="utf-8").read()
+        if "</script" in lib.lower():
+            raise SystemExit("three.js 內含 </script，無法安全內嵌")
+        if not re.search(r'const e="128"|REVISION\s*=\s*"128"', lib):
+            raise SystemExit("內嵌的 three.js 必須是 r128（模板依此版本撰寫）")
+        html = html.replace(cdn, "<script>" + lib + "</script>")
+        print("three.js : 已內嵌（離線可用）")
 
     out = rel(a.out)
     os.makedirs(os.path.dirname(out) or ".", exist_ok=True)

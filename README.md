@@ -115,8 +115,11 @@ python3 src/site_plan.py --buildings data/ncku_city_lod1.json --out data/site_lo
 python3 src/ground.py --site data/site_lod1.json --buildings data/ncku_city_lod1.json \
     --out data/ground_lod1.json
 python3 src/build_viewer.py --city data/ncku_city_lod1.json --site data/site_lod1.json \
-    --ground data/ground_lod1.json --out local/ncku-3d-city_LOD1.html
+    --ground data/ground_lod1.json --inline-three three.min.js --out local/ncku-3d-city_LOD1.html
 ```
+
+`--inline-three` 會把 three.js（r128，從 cdnjs 下載的 `three.min.js`）直接內嵌進 HTML，
+產物完全離線可開（約 2.4 MB），雙擊就能在沒有網路的電腦上使用。
 
 檢視器偵測到 `meta.measured` 後會改用實測高度、不截在 30 m，色階上限取 P99，垂直誇張預設 1×。
 
