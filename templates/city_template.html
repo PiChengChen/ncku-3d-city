@@ -895,17 +895,26 @@
   const truck = makeTruck();
   machines.add(truck);
 
-  /* ---- 卡車路線：弧長參數化，端點折返 ---- */
+  /* ---- 卡車路線：弧長參數化 ----
+     SITE.route.loop = true：單行道環線。site_plan.py 已依 OSM 單行方向排好順序、
+       偏移到右側車道並把路口倒角，這裡只要沿線一直往前開、繞回起點即可。
+     否則：雙向道路，端點折返，並在這裡往右偏移半個車道。 */
+  const LOOP = !!SITE.route.loop;
   const RP = SITE.route.line.map((p) => new THREE.Vector2(p[0], p[1]));
+  if (LOOP) RP.push(RP[0].clone());               // 封閉
   const RCUM = [0];
   for (let i = 1; i < RP.length; i++)
     RCUM.push(RCUM[i - 1] + RP[i].distanceTo(RP[i - 1]));
   const RLEN = RCUM[RCUM.length - 1];
 
   function routeAt(s) {
-    s = Math.min(RLEN, Math.max(0, s));
-    let i = 1;
-    while (i < RCUM.length - 1 && RCUM[i] < s) i++;
+    s = LOOP ? ((s % RLEN) + RLEN) % RLEN : Math.min(RLEN, Math.max(0, s));
+    let lo = 1, hi = RCUM.length - 1;              // 二分搜尋所在線段
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (RCUM[mid] < s) lo = mid + 1; else hi = mid;
+    }
+    const i = lo;
     const t = (s - RCUM[i - 1]) / Math.max(1e-6, RCUM[i] - RCUM[i - 1]);
     const a = RP[i - 1], b = RP[i];
     return {
@@ -915,26 +924,38 @@
     };
   }
 
-  const truckState = { s: RLEN * 0.25, dir: 1, pause: 0 };
+  const truckState = {
+    s: LOOP ? (SITE.route.out_len || RLEN) * 0.3 : RLEN * 0.25,
+    dir: 1, pause: 0,
+  };
   const truckPos = new THREE.Vector3();
 
   function stepTruck(dt, speed) {
-    if (truckState.pause > 0) {          // 端點折返時稍作停頓
-      truckState.pause -= dt;
+    if (LOOP) {
+      truckState.s = (truckState.s + speed * dt) % RLEN;
+      const p = routeAt(truckState.s);
+      // 車頭方向取前後各 3 m 的弦，轉彎時車身連續轉向，不會逐段跳角度
+      const a = routeAt(truckState.s - 3), b = routeAt(truckState.s + 3);
+      truck.position.set(p.x, 0, -p.y);
+      truck.rotation.y = Math.atan2(b.y - a.y, b.x - a.x);
     } else {
-      truckState.s += speed * dt * truckState.dir;
-      if (truckState.s >= RLEN) {
-        truckState.s = RLEN; truckState.dir = -1; truckState.pause = 1.2;
-      } else if (truckState.s <= 0) {
-        truckState.s = 0; truckState.dir = 1; truckState.pause = 1.2;
+      if (truckState.pause > 0) {          // 端點折返時稍作停頓
+        truckState.pause -= dt;
+      } else {
+        truckState.s += speed * dt * truckState.dir;
+        if (truckState.s >= RLEN) {
+          truckState.s = RLEN; truckState.dir = -1; truckState.pause = 1.2;
+        } else if (truckState.s <= 0) {
+          truckState.s = 0; truckState.dir = 1; truckState.pause = 1.2;
+        }
       }
+      const p = routeAt(truckState.s);
+      // 靠右行駛：往法線方向偏移半個車道
+      const lane = (SITE.route.width / 4 + 0.4) * truckState.dir;
+      const nx = Math.sin(p.ang) * lane, ny = -Math.cos(p.ang) * lane;
+      truck.position.set(p.x + nx, 0, -(p.y + ny));
+      truck.rotation.y = p.ang + (truckState.dir > 0 ? 0 : Math.PI);
     }
-    const p = routeAt(truckState.s);
-    // 靠右行駛：往法線方向偏移半個車道
-    const lane = (SITE.route.width / 4 + 0.4) * truckState.dir;
-    const nx = Math.sin(p.ang) * lane, ny = -Math.cos(p.ang) * lane;
-    truck.position.set(p.x + nx, 0, -(p.y + ny));
-    truck.rotation.y = p.ang + (truckState.dir > 0 ? 0 : Math.PI);
     truckPos.copy(truck.position);
     if (truckState.pause <= 0) {
       // 折返時整台車已經轉 180°（上一行），所以車身自己的座標系永遠是「往前開」，

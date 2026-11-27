@@ -452,9 +452,13 @@ HEAPS = {"excavator": [(-7, 5), (-10, -3), (5, 8)],
 
 
 def build_worksites(path):
-    if not path or not os.path.exists(path):
+    """path 可以是 site.json 的路徑，或已讀入的 dict。"""
+    if isinstance(path, dict):
+        site = path
+    elif not path or not os.path.exists(path):
         return []
-    site = json.load(open(path, encoding="utf-8"))
+    else:
+        site = json.load(open(path, encoding="utf-8"))
     out = []
     for key, heaps in HEAPS.items():
         m = site.get(key)
@@ -486,6 +490,8 @@ def emit_stop(r, d0, sgn, dist, box_d, ux, uy, marks):
     rx, ry = vy, -vx                          # 行進方向右手邊（右駕）
     if r["oneway"]:
         tx, ty = tangent(ln, d)
+        if r["oneway"] == -1:                 # oneway=-1：車流逆著節點順序
+            tx, ty = -tx, -ty
         if tx * vx + ty * vy < 0:             # 單行道且車流往外，沒有進入方向
             return
         a, b = -w / 2 + 0.3, w / 2 - 0.3

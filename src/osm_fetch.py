@@ -152,8 +152,10 @@ def extract_ground(ways, nodes, node_tags, xy):
             roads.append({
                 "line": [pt(r) for r in refs], "cls": hw,
                 "lanes": _num(t.get("lanes")), "width": _num(t.get("width")),
-                "oneway": t.get("oneway") in ("yes", "1", "true", "-1")
-                          or t.get("junction") == "roundabout",
+                # 1 = 順著節點順序單行，-1 = 逆著節點順序單行，0 = 雙向
+                "oneway": (-1 if t.get("oneway") == "-1" else
+                           1 if t.get("oneway") in ("yes", "1", "true")
+                           or t.get("junction") == "roundabout" else 0),
                 "service": t.get("service"),
             })
             for k, r in enumerate(refs):

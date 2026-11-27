@@ -60,7 +60,15 @@ OSM 已標註 `height` 或 `building:levels` 的建築預設優先採用實測�
 |---|---|---|---|
 | 挖土機 | (843, 628) | 119 m | 12 秒循環：下鏟刮取 → 舉臂 → 上部迴轉 77° → 卸料 → 歸位 |
 | 推土機 | (776, 169) | 95 m | 14 秒循環：落刀前推 14 m → 抬刀倒車，後方鬆土器同步升降 |
-| 砂石車 | 1,303 m 路線 | — | 載運營建廢棄土石來回行駛，六輪依車速轉動，端點折返 |
+| 砂石車 | 2,433 m 環線 | — | 載運營建廢棄土石，順著單行道開 996 m 後依合法路線繞回起點，不迴轉、不逆向；六輪依車速轉動 |
+
+卡車路線選的是範圍內最長、夠直的一條道路，結果剛好是單行道（OSM `oneway=yes`），
+來回開等於回程逆向。因此 `site_plan.py` 會依 OSM 的單行標籤（`yes` 順向、`-1` 逆向）建有向路網，
+排除圖框邊緣與工區，在單行道上挑起訖路口，以 Dijkstra 找最短的合法回程，組成一個順時針的環線。
+挑選時同時權衡三件事：單行段越長越好、回程越短越好、轉彎越少越好——少了最後一項，
+遇到中間有分隔島的雙幅道路時，會為了多開 10 m 而繞著分隔島兜一圈才轉進對向車道。
+每段路依自己的路寬與車道數偏移到最右側車道（右駕），路口以 9 m 半徑倒角。
+路線若是雙向道路，則維持端點折返。
 
 ![挖土機](images/03-excavator.jpg)
 ![推土機](images/04-bulldozer.jpg)
@@ -100,7 +108,7 @@ pip install -r requirements.txt
 python3 src/build_viewer.py          # → docs/index.html
 ```
 
-`docs/index.html` 是完全自足的單檔（約 0.7 MB，貼圖已內嵌為 data URI），
+`docs/index.html` 是完全自足的單檔（約 1.1 MB，貼圖已內嵌為 data URI），
 直接用瀏覽器打開即可，也就是 GitHub Pages 所服務的那個檔案。
 
 ### 換一個地區重跑整條流程
@@ -114,7 +122,7 @@ python3 src/osm_fetch.py --center 22.9968314,120.2173007 --width 2000 --height 1
 # 2. 擠出量體 + 產生網頁資料（同時輸出 GLB / OBJ / STL）
 python3 src/city3d.py --out out/ncku --json-out data/ncku_city.json
 
-# 3. 規劃工區與卡車路線
+# 3. 規劃工區與卡車路線（單行道會自動規劃合法環線，需要步驟 1 的地表資料）
 python3 src/site_plan.py
 
 # 4. 產生程序化地表（標線、斑馬線、場地、樹木、工區）
@@ -145,7 +153,7 @@ src/
   osm_fetch.py       從官方 OSM API 抓建築 footprint、道路與地表要素
   city3d.py          高度抽樣、擠出量體、輸出 GLB/OBJ/STL 與網頁資料
   city_brick.py      帶 UV 的擠出，牆面貼紅磚 PBR，輸出內嵌貼圖 GLB
-  site_plan.py       工程機具選址與卡車路線規劃
+  site_plan.py       工程機具選址與卡車路線規劃（單行道環線）
   ground.py          程序化地表：路面、標線、斑馬線、場地、樹木、工區
   build_viewer.py    把資料與貼圖內嵌進模板，產出單檔檢視器
   fetch_textures.py  下載 ambientCG CC0 貼圖
