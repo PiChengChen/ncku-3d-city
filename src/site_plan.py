@@ -43,6 +43,9 @@ def main():
     p.add_argument("--clear", type=float, default=CLEAR, help="機具周圍淨空半徑 m")
     p.add_argument("--offset", type=float, default=OFFSET, help="距路中心線側向距離 m")
     p.add_argument("--min-sep", type=float, default=MIN_SEP, help="兩機最小間距 m")
+    p.add_argument("--buildings", default=None,
+                   help="改用另一份建物外框（city3d / lod1_import 的輸出格式，r = 外框），"
+                        "例如 data/ncku_city_lod1.json；道路仍取自 --in")
     p.add_argument("--ground-osm", default="data/ncku_ground_osm.json",
                    help="含單行標籤的路網（osm_fetch.py 輸出）；用來規劃單行道環線")
     p.add_argument("--no-loop", action="store_true", help="不規劃環線，一律端點折返")
@@ -57,7 +60,10 @@ def main():
 
     # 建築佔用區（含 8 m 緩衝，避免機具貼牆）
     polys = []
-    for b in d["buildings"]:
+    blds = d["buildings"]
+    if args.buildings:
+        blds = [{"ring": b["r"]} for b in json.load(open(args.buildings, encoding="utf-8"))["buildings"]]
+    for b in blds:
         try:
             p = Polygon(b["ring"])
             if not p.is_valid:

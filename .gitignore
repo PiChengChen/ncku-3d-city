@@ -13,3 +13,7 @@ venv/
 # 作業系統
 .DS_Store
 Thumbs.db
+
+# 國土測繪中心三維建物模型衍生資料：受使用條件約束，不得公開散布
+data/*_lod1*.json
+local/

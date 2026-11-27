@@ -236,6 +236,22 @@
   fill.position.set(-700, 420, -650); scene.add(fill);
 
   const W = DATA.meta.width, H = DATA.meta.height;
+  // meta.measured：建物高度是實測值（例如國土測繪中心 LOD1），不套 3–30 m 的截斷，
+  // 色階與長條圖的上限改用實測高度的 P99，避免少數百米大樓把其他建物壓成同一色
+  const MEAS = !!DATA.meta.measured;
+  const HTOP = MEAS ? (() => {
+    const s = DATA.buildings.map((b) => b.h).sort((a, b) => a - b);
+    return Math.max(HMAX, Math.ceil(s[Math.floor(0.99 * (s.length - 1))] / 5) * 5);
+  })() : HMAX;
+  if (MEAS) {
+    document.querySelector("label.chk input#useosm").parentNode.lastChild.textContent =
+      " 使用實測高度（國土測繪中心 LOD1）";
+    document.querySelector("#leglab span:last-child").textContent = HTOP + " m+";
+    document.querySelector(".sub").innerHTML =
+      "國土測繪中心 LOD1 三維建物 · 紅磚 PBR 材質<br>拖曳旋轉 · 滾輪縮放 · 右鍵平移";
+    document.querySelector(".cred").insertAdjacentHTML("afterbegin",
+      "建物 © 內政部國土測繪中心 三維建物模型（細緻度等級一），僅限授權使用，請勿散布<br>");
+  }
 
   /* 貼圖載入 */
   const loader = new THREE.TextureLoader();
@@ -488,6 +504,11 @@
               median: 10, sigma: 0.55, mean: 11, sd: 6, floor: 0,
               seed: 42, useOsm: true, zex: 2, speed: 28 };
   const heights = new Float32Array(DATA.buildings.length);
+  if (MEAS) {   // 實測高度含百米大樓，預設不做垂直誇張，否則比例會失真
+    P.zex = 1;
+    document.getElementById("zex").value = 1;
+    document.getElementById("v-zex").textContent = "1.0";
+  }
   let walls = null, roofs = null;
 
   function assignHeights() {
@@ -495,7 +516,9 @@
     let nOsm = 0;
     DATA.buildings.forEach((b, i) => {
       const s = drawHeight(r, P);
-      if (P.useOsm && b.o) { heights[i] = Math.min(HMAX, Math.max(HMIN, b.h)); nOsm++; }
+      if (P.useOsm && b.o) {
+        heights[i] = MEAS ? Math.max(1, b.h) : Math.min(HMAX, Math.max(HMIN, b.h)); nOsm++;
+      }
       else heights[i] = s;
     });
     return nOsm;
@@ -520,7 +543,7 @@
       const ring = b.r;
       if (ring.length < 3) return;
       const hRaw = heights[bi], h = hRaw * P.zex;
-      const t = (hRaw - HMIN) / (HMAX - HMIN);
+      const t = Math.min(1, (hRaw - HMIN) / (HTOP - HMIN));
 
       // 逐棟色調：磚材模式下為亮度/暖度微調，高度模式下為 viridis
       let wall, roof;
@@ -538,10 +561,11 @@
                 Math.min(1, c[2] * 1.2 + .03)];
       }
 
-      // 側牆：UV 依實際公尺換算，磚縫尺度全城一致
+      // 側牆：UV 依實際公尺換算，磚縫尺度全城一致；有中庭（b.k）時內圈也要立牆
       let u = 0;
-      for (let i = 0; i < ring.length; i++) {
-        const a = ring[i], d = ring[(i + 1) % ring.length];
+      for (const lp of [ring].concat(b.k || []))
+      for (let i = 0; i < lp.length; i++) {
+        const a = lp[i], d = lp[(i + 1) % lp.length];
         const seg = Math.hypot(d[0] - a[0], d[1] - a[1]);
         if (seg < 1e-4) continue;
         const u0 = u / tile, u1 = (u + seg) / tile, v1 = h / tile;
@@ -554,11 +578,12 @@
 
       // 屋頂
       const pts = ring.map((q) => new THREE.Vector2(q[0], q[1]));
+      const holes = (b.k || []).map((hl) => hl.map((q) => new THREE.Vector2(q[0], q[1])));
       let tris = [];
-      try { tris = THREE.ShapeUtils.triangulateShape(pts, []); } catch (e) {}
+      try { tris = THREE.ShapeUtils.triangulateShape(pts, holes); } catch (e) {}
       const base = nr;
-      for (const q of pts) { rp.push(q.x, h, -q.y); rc.push(roof[0], roof[1], roof[2]); }
-      nr += pts.length;
+      for (const q of pts.concat(...holes)) { rp.push(q.x, h, -q.y); rc.push(roof[0], roof[1], roof[2]); }
+      nr += pts.length + holes.reduce((n, hl) => n + hl.length, 0);
       const cw = THREE.ShapeUtils.isClockWise(pts);
       for (const tr of tris) {
         if (cw) ri.push(base + tr[0], base + tr[1], base + tr[2]);
@@ -604,7 +629,7 @@
     g.clearRect(0, 0, w, h);
     const B = 27, bins = new Array(B).fill(0);
     for (const v of heights) {
-      const k = Math.floor((v - HMIN) / (HMAX - HMIN) * B);
+      const k = Math.floor((v - HMIN) / (HTOP - HMIN) * B);
       bins[Math.min(B - 1, Math.max(0, k))]++;
     }
     const mx = Math.max(...bins, 1), bw = w / B;
@@ -632,7 +657,7 @@
     });
     document.getElementById("stats").innerHTML =
       `建築 <b>${DATA.buildings.length.toLocaleString()}</b> 棟` +
-      `（OSM 實測 <b>${nOsm.toLocaleString()}</b>）<br>` +
+      `（${MEAS ? "LiDAR 實測" : "OSM 實測"} <b>${nOsm.toLocaleString()}</b>）<br>` +
       `中位高 <b>${pct(0.5).toFixed(1)}</b> m · P90 <b>${pct(0.9).toFixed(1)}</b> m<br>` +
       `基底面積 <b>${(area / 10000).toFixed(1)}</b> 公頃<br>` +
       `總量體 <b>${(vol / 1e6).toFixed(2)}</b> 百萬 m³<br>` +

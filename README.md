@@ -97,6 +97,33 @@ OSM 已標註 `height` 或 `building:levels` 的建築預設優先採用實測�
 所有地表圖層都畫在同一個平面上，不寫入深度、依繪製順序由下往上疊。
 若用高度差錯開圖層，2 km 鳥瞰距離下深度精度只有約 0.2 m，幾公分的差距一定會閃爍。
 
+### 換成國土測繪中心 LOD1 實測建物（僅限本機）
+
+若手邊有內政部國土測繪中心的「三維建物模型（細緻度等級一）」KMZ，可以把機率高度的 OSM 量體
+換成實測建物。LOD1 每棟都是平屋頂、牆從地面拉到屋頂的稜柱，所以取出屋頂外框與高度即可無損重建，
+紅磚貼圖、高度配色等功能照常可用。成大範圍（圖幅 94184008/09、94193098/99）共 7,040 棟，
+高度 2–140 m，與 OSM 外框套疊無系統偏移。
+
+```bash
+# 1. 在存放 KMZ 的電腦上取出範圍內建物（只需標準函式庫，建議用去材質版 KMZ）
+python src/lod1_extract.py --root "<…>/圖檔/D臺南市" \
+    --sheets 94184008 94184009 94193098 94193099 --out ncku_lod1_raw.json
+
+# 2. 轉成檢視器資料，依新建物重新選工區、移除落在建物內的樹，建置本機版
+python3 src/lod1_import.py --raw ncku_lod1_raw.json          # → data/ncku_city_lod1.json
+python3 src/site_plan.py --buildings data/ncku_city_lod1.json --out data/site_lod1.json
+python3 src/ground.py --site data/site_lod1.json --buildings data/ncku_city_lod1.json \
+    --out data/ground_lod1.json
+python3 src/build_viewer.py --city data/ncku_city_lod1.json --site data/site_lod1.json \
+    --ground data/ground_lod1.json --out local/ncku-3d-city_LOD1.html
+```
+
+檢視器偵測到 `meta.measured` 後會改用實測高度、不截在 30 m，色階上限取 P99，垂直誇張預設 1×。
+
+> ⚠ 這份資料依國土測繪中心規定**只授權使用，不得轉錄、贈與或任意複製**，
+> 所以 repo 只收錄程式碼；`data/*_lod1*.json` 與 `local/` 已列入 `.gitignore`，
+> 產生的 HTML 也內含建物資料，請勿放上 GitHub Pages 或其他公開位置。
+
 ---
 
 ## 快速開始
@@ -154,6 +181,8 @@ src/
   city3d.py          高度抽樣、擠出量體、輸出 GLB/OBJ/STL 與網頁資料
   city_brick.py      帶 UV 的擠出，牆面貼紅磚 PBR，輸出內嵌貼圖 GLB
   site_plan.py       工程機具選址與卡車路線規劃（單行道環線）
+  lod1_extract.py    從國土測繪中心 LOD1 KMZ 取出範圍內建物（在資料所在電腦執行）
+  lod1_import.py     把 LOD1 建物轉成檢視器資料（本機版，不公開）
   ground.py          程序化地表：路面、標線、斑馬線、場地、樹木、工區
   build_viewer.py    把資料與貼圖內嵌進模板，產出單檔檢視器
   fetch_textures.py  下載 ambientCG CC0 貼圖

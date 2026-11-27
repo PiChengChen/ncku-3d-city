@@ -125,6 +125,9 @@ def main():
     ap.add_argument("--site", default="data/site.json",
                     help="工區規劃；存在時在機具周圍鋪裸土工區")
     ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument("--buildings", default=None,
+                    help="建物外框（city3d / lod1_import 輸出，r = 外框）；落在建物內的樹木會移除。"
+                         "OSM 的建物比實測少，換成 LOD1 這類完整資料時才需要")
     a = ap.parse_args()
     rng = random.Random(a.seed)
 
@@ -424,6 +427,18 @@ def main():
         n_osm_tree = len(keep)
         if n_cut:
             print(f"           : 工區內移除 OSM 樹木 {n_cut} 棵")
+    if a.buildings:                           # 樹不可以長在屋子裡（會從低矮屋頂穿出來）
+        bl = [Polygon(b["r"], b.get("k", [])).buffer(0)
+              for b in json.load(open(a.buildings, encoding="utf-8"))["buildings"]]
+        btree = STRtree(bl)
+        def inside(t):
+            q = Point(t[0], t[1])
+            return any(bl[k].distance(q) < 0.8 for k in btree.query(q.buffer(0.8)))
+        osm_keep = [t for t in trees[:n_osm_tree] if not inside(t)]
+        new_keep = [t for t in trees[n_osm_tree:] if not inside(t)]
+        print(f"建物內樹木 : 移除 {len(trees) - len(osm_keep) - len(new_keep):,} 棵")
+        trees = osm_keep + new_keep
+        n_osm_tree = len(osm_keep)
     print(f"樹木       : {len(trees):,} 棵（OSM 行道樹與單株 {n_osm_tree}、公園內補植 {len(trees) - n_osm_tree}）")
 
     out = {
