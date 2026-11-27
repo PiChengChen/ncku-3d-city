@@ -126,13 +126,14 @@
   <div class="grp">顯示</div>
   <div class="row"><label>垂直誇張 <b id="v-zex">2.0</b>×</label>
     <input type="range" id="zex" min="1" max="6" step="0.5" value="2"></div>
-  <label class="chk"><input type="checkbox" id="showroads" checked> 顯示道路</label>
+  <label class="chk"><input type="checkbox" id="showroads" checked> 顯示地表細節（標線、場地、樹木）</label>
   <label class="chk"><input type="checkbox" id="spin" checked> 自動旋轉</label>
 
   <div class="grp">統計</div>
   <div class="stats" id="stats"></div>
 
   <div class="cred">底圖 © OpenStreetMap 貢獻者（ODbL）<br>
+    路面標線依 OSM 車道數與單行標籤推算；公園內樹木為程序化補植<br>
     磚牆材質 ambientCG.com（CC0 公眾領域）<br>
     範圍中心 22.9968, 120.2173 · 2000 × 1600 m</div>
 </div>
@@ -146,6 +147,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script id="citydata" type="application/json">__CITY_DATA__</script>
 <script id="sitedata" type="application/json">__SITE_DATA__</script>
+<script id="grounddata" type="application/json">__GROUND_DATA__</script>
 <script>
 (function () {
   "use strict";
@@ -203,8 +205,21 @@
 
   /* ---------------- 場景 ---------------- */
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x0d1015);
-  scene.fog = new THREE.Fog(0x11141a, 1500, 3800);
+  // 天空：上深下淺的漸層；霧色取地平線色，讓遠方的地面和建築自然淡出（空氣透視）
+  const HORIZON = 0x8496a8;
+  (function sky() {
+    const cv = document.createElement("canvas");
+    cv.width = 2; cv.height = 256;
+    const g = cv.getContext("2d"), gr = g.createLinearGradient(0, 0, 0, 256);
+    gr.addColorStop(0.0, "#1c2634");
+    gr.addColorStop(0.55, "#4d5e72");
+    gr.addColorStop(1.0, "#8496a8");
+    g.fillStyle = gr; g.fillRect(0, 0, 2, 256);
+    const t = new THREE.CanvasTexture(cv);
+    t.encoding = THREE.sRGBEncoding;
+    scene.background = t;
+  })();
+  scene.fog = new THREE.Fog(new THREE.Color(HORIZON).convertSRGBToLinear(), 1600, 4600);
 
   const camera = new THREE.PerspectiveCamera(40, 1, 1, 12000);
   const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -221,11 +236,6 @@
   fill.position.set(-700, 420, -650); scene.add(fill);
 
   const W = DATA.meta.width, H = DATA.meta.height;
-  const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(W, H),
-    new THREE.MeshStandardMaterial({ color: new THREE.Color(0x232935).convertSRGBToLinear(), roughness: 1 })
-  );
-  ground.rotation.x = -Math.PI / 2; ground.position.y = -0.4; scene.add(ground);
 
   /* 貼圖載入 */
   const loader = new THREE.TextureLoader();
@@ -239,32 +249,238 @@
     }
   }
 
-  /* ---------------- 道路 ---------------- */
-  (function buildRoads() {
-    const pos = [], idx = [];
-    let n = 0;
-    for (const r of DATA.roads) {
-      const L = r.l, hw = r.w / 2;
-      for (let i = 0; i < L.length - 1; i++) {
-        const [x0, y0] = L[i], [x1, y1] = L[i + 1];
-        let dx = x1 - x0, dy = y1 - y0;
-        const len = Math.hypot(dx, dy);
-        if (len < 0.01) continue;
-        dx /= len; dy /= len;
-        const px = -dy * hw, py = dx * hw;
-        pos.push(x0 + px, 0, -(y0 + py), x0 - px, 0, -(y0 - py),
-                 x1 - px, 0, -(y1 - py), x1 + px, 0, -(y1 + py));
-        idx.push(n, n + 1, n + 2, n, n + 2, n + 3);
-        n += 4;
+  /* ================= 程序化地表 =================
+     資料由 ground.py 從 OSM 產生：柏油路面、人行道、土地使用、標線、斑馬線、樹木。
+     所有地表圖層都是 y = 0 的平面，不寫入深度、依 renderOrder 由下往上疊（畫家演算法）。
+     若改用高度差錯開圖層，鳥瞰距離下深度精度只有約 0.2 m，幾公分的差距一定會閃爍；
+     這個做法成立的前提是相機永遠在地面上方，立體物件不可能出現在可見地面的後方。 */
+  const GROUND = JSON.parse(document.getElementById("grounddata").textContent);
+  const groundRoot = new THREE.Group();
+  scene.add(groundRoot);
+  const detailRoot = new THREE.Group();
+  detailRoot.name = "ground-detail";
+  groundRoot.add(detailRoot);
+
+  /** 可平鋪的灰階顆粒貼圖，當顏色乘數用（線性資料，不標 sRGB） */
+  function grainTexture(seed, grain, blotch, cells) {
+    const N = 256, cv = document.createElement("canvas");
+    cv.width = cv.height = N;
+    const g = cv.getContext("2d"), img = g.createImageData(N, N), r = mulberry32(seed);
+    const grid = new Float32Array(cells * cells);
+    for (let i = 0; i < grid.length; i++) grid[i] = r();
+    const at = (i, j) => grid[((j % cells + cells) % cells) * cells + ((i % cells + cells) % cells)];
+    const sm = (t) => t * t * (3 - 2 * t);
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        const fx = (x / N) * cells, fy = (y / N) * cells;
+        const i = Math.floor(fx), j = Math.floor(fy), sx = sm(fx - i), sy = sm(fy - j);
+        const low = (at(i, j) * (1 - sx) + at(i + 1, j) * sx) * (1 - sy)
+                  + (at(i, j + 1) * (1 - sx) + at(i + 1, j + 1) * sx) * sy;
+        const v = 0.9 + blotch * (low - 0.5) + grain * (r() - 0.5);
+        const c = Math.max(0, Math.min(255, Math.round(v * 255)));
+        const k = (y * N + x) * 4;
+        img.data[k] = img.data[k + 1] = img.data[k + 2] = c;
+        img.data[k + 3] = 255;
       }
     }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-    g.setIndex(idx); g.computeVertexNormals();
-    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({
-      color: new THREE.Color(0x555d6c).convertSRGBToLinear(), roughness: 0.97, side: THREE.DoubleSide }));
-    m.position.y = 0.15; m.name = "roads";
-    scene.add(m);
+    g.putImageData(img, 0, 0);
+    const t = new THREE.CanvasTexture(cv);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    return t;
+  }
+  const TX = {
+    asphalt: grainTexture(11, 0.16, 0.10, 8),
+    concrete: grainTexture(23, 0.10, 0.18, 6),
+    grass: grainTexture(37, 0.22, 0.30, 10),
+    paving: grainTexture(41, 0.12, 0.12, 12),
+  };
+
+  /** 平面幾何累加器：資料座標 (x, y) → 世界 (x, 0, −y) */
+  class Flat {
+    constructor() { this.p = []; this.i = []; this.n = 0; }
+    quad(ax, ay, bx, by, cx, cy, dx, dy) {
+      const n = this.n;
+      this.p.push(ax, ay, bx, by, cx, cy, dx, dy);
+      this.i.push(n, n + 1, n + 2, n, n + 2, n + 3);
+      this.n += 4;
+    }
+    seg(x0, y0, x1, y1, w) {
+      const dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy);
+      if (L < 1e-3) return;
+      const px = (-dy / L) * w / 2, py = (dx / L) * w / 2;
+      this.quad(x0 + px, y0 + py, x0 - px, y0 - py, x1 - px, y1 - py, x1 + px, y1 + py);
+    }
+    disc(cx, cy, r, seg) {
+      const n0 = this.n;
+      this.p.push(cx, cy); this.n++;
+      for (let k = 0; k < seg; k++) {
+        const a = (k / seg) * Math.PI * 2;
+        this.p.push(cx + Math.cos(a) * r, cy + Math.sin(a) * r); this.n++;
+      }
+      for (let k = 0; k < seg; k++) this.i.push(n0, n0 + 1 + k, n0 + 1 + ((k + 1) % seg));
+    }
+    /** 帶狀面：每段一塊四邊形，頂點補圓盤當圓角接頭。同色重疊在畫家演算法下看不出接縫 */
+    ribbon(f, w) {
+      for (let k = 0; k + 3 < f.length; k += 2) this.seg(f[k], f[k + 1], f[k + 2], f[k + 3], w);
+      const seg = w > 9 ? 20 : w > 4 ? 14 : 8;
+      for (let k = 0; k + 1 < f.length; k += 2) this.disc(f[k], f[k + 1], w / 2, seg);
+    }
+    line(f, w) {
+      for (let k = 0; k + 3 < f.length; k += 2) this.seg(f[k], f[k + 1], f[k + 2], f[k + 3], w);
+    }
+    /** 虛線：相位跨段延續，轉折處不會斷掉重算 */
+    dashed(f, w, on, off) {
+      let ph = 0;
+      const per = on + off;
+      for (let k = 0; k + 3 < f.length; k += 2) {
+        const x0 = f[k], y0 = f[k + 1], x1 = f[k + 2], y1 = f[k + 3];
+        const L = Math.hypot(x1 - x0, y1 - y0);
+        let t = 0;
+        while (t < L - 1e-6) {
+          const p = ph % per;
+          const len = p < on ? Math.min(on - p, L - t) : Math.min(per - p, L - t);
+          if (p < on) {
+            const a = t / L, b = (t + len) / L;
+            this.seg(x0 + (x1 - x0) * a, y0 + (y1 - y0) * a,
+                     x0 + (x1 - x0) * b, y0 + (y1 - y0) * b, w);
+          }
+          t += len; ph += len;
+        }
+      }
+    }
+    polygon(f) {
+      const pts = [];
+      for (let k = 0; k + 1 < f.length; k += 2) pts.push(new THREE.Vector2(f[k], f[k + 1]));
+      if (pts.length > 3 && pts[0].distanceTo(pts[pts.length - 1]) < 1e-6) pts.pop();
+      if (pts.length < 3) return;
+      let tris;
+      try { tris = THREE.ShapeUtils.triangulateShape(pts, []); } catch (e) { return; }
+      const n0 = this.n;
+      for (const q of pts) { this.p.push(q.x, q.y); this.n++; }
+      for (const t of tris) this.i.push(n0 + t[0], n0 + t[1], n0 + t[2]);
+    }
+    /** uvScale：一張顆粒貼圖對應的公尺數 */
+    mesh(hex, tex, order, uvScale) {
+      if (!this.i.length) return null;
+      const N = this.n;
+      const pos = new Float32Array(N * 3), nor = new Float32Array(N * 3), uv = new Float32Array(N * 2);
+      for (let k = 0; k < N; k++) {
+        const x = this.p[2 * k], y = this.p[2 * k + 1];
+        pos[3 * k] = x; pos[3 * k + 2] = -y;
+        nor[3 * k + 1] = 1;
+        uv[2 * k] = x / (uvScale || 6); uv[2 * k + 1] = y / (uvScale || 6);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+      g.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
+      g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+      g.setIndex(this.i);
+      const mat = new THREE.MeshLambertMaterial({
+        color: new THREE.Color(hex).convertSRGBToLinear(),
+        map: tex || null, side: THREE.DoubleSide, depthWrite: false,
+      });
+      const m = new THREE.Mesh(g, mat);
+      m.renderOrder = order;
+      return m;
+    }
+  }
+
+  (function buildGround() {
+    let tris = 0;
+    const add = (parent, m) => { if (m) { parent.add(m); tris += m.geometry.index.count / 3; } };
+
+    // 範圍外：沒有資料的區域鋪中性地面，交給霧淡出，避免城市像一塊懸在虛空的板子
+    const outer = new Flat(), R = 9000;
+    outer.quad(-R, -R, R, -R, R, R, -R, R);
+    add(groundRoot, outer.mesh(0x5d6058, TX.grass, -101, 40));
+    // 底層：沒有被其他要素蓋到的地方是水泥地（巷弄、騎樓前、空地）
+    const base = new Flat();
+    base.quad(-W / 2, -H / 2, W / 2, -H / 2, W / 2, H / 2, -W / 2, H / 2);
+    add(groundRoot, base.mesh(0x7e7b74, TX.concrete, -100, 7));
+
+    // 面要素：依類別分層上色
+    const AREA = {
+      grass:    [0x6f8f4c, TX.grass, -96, 9],   park:  [0x678a48, TX.grass, -96, 9],
+      plaza:    [0xb4ab99, TX.paving, -95, 5],  dirt:  [0x977b5a, TX.grass, -95, 7],
+      water:    [0x4c7a98, null, -94],          parking: [0x5c5f63, TX.asphalt, -93, 6],
+      ballast:  [0x7c7066, TX.grass, -95, 4],
+      tennis:   [0x3f7f6a, null, -92],          court: [0x416f8c, null, -92],
+      field:    [0x4f8a3e, TX.grass, -92, 9],   baseball: [0xa47a52, TX.grass, -92, 7],
+      track:    [0xa5523f, TX.paving, -92, 5],  pitch: [0x4d7f5e, null, -92],
+      worksite: [0x86684a, TX.grass, -73, 4],      // 工區裸土：蓋過路面與標線
+    };
+    const areaFlat = {};
+    for (const [kind, f] of GROUND.area) {
+      (areaFlat[kind] = areaFlat[kind] || new Flat()).polygon(f);
+    }
+    for (const [kind, fl] of Object.entries(areaFlat)) {
+      const st = AREA[kind] || AREA.plaza;
+      add(detailRoot, fl.mesh(st[0], st[1], st[2], st[3]));
+    }
+
+    // 人行道與步道（地磚），畫在柏油之下：重疊處以柏油為準
+    const pave = new Flat();
+    for (const [w, f] of GROUND.pave) pave.ribbon(f, w);
+    add(detailRoot, pave.mesh(0xaca395, TX.paving, -85, 4));
+
+    // 柏油路面
+    const road = new Flat();
+    for (const [w, f] of GROUND.road) road.ribbon(f, w);
+    add(detailRoot, road.mesh(0x4b4f54, TX.asphalt, -80, 6));
+
+    // 標線（寬度比實際略寬一點，遠一點的距離才不會整條消失）
+    const M = GROUND.mark;
+    const white = new Flat(), yellow = new Flat(), red = new Flat();
+    for (const f of M.wd) white.dashed(f, 0.15, 4, 6);     // 車道線 4 m 實 6 m 空
+    for (const f of M.ws) white.line(f, 0.18);             // 路面邊線
+    for (const f of M.wt) white.line(f, 0.12);             // 停車格、球場線、機車停等區
+    for (const f of M.st) white.line(f, 0.45);             // 停止線
+    for (const f of M.yd) yellow.dashed(f, 0.15, 4, 6);    // 行車分向線
+    for (const f of M.ys) yellow.line(f, 0.15);            // 雙黃實線（兩條）
+    for (const f of M.rs) red.line(f, 0.22);               // 路口前後禁止臨時停車
+    // 斑馬紋：白色條紋平行於車流方向，沿行人行走方向排列
+    for (const [cx, cy, ang, L, D] of GROUND.zebra) {
+      const ux = Math.cos(ang), uy = Math.sin(ang), vx = -uy, vy = ux;
+      const bars = Math.max(1, Math.floor((L - 0.3) / 0.9));
+      const start = -((bars - 1) * 0.9) / 2;
+      for (let b = 0; b < bars; b++) {
+        const t = start + b * 0.9, px = cx + ux * t, py = cy + uy * t;
+        white.seg(px - vx * D / 2, py - vy * D / 2, px + vx * D / 2, py + vy * D / 2, 0.45);
+      }
+    }
+    add(detailRoot, red.mesh(0xc23b2e, null, -76));
+    add(detailRoot, yellow.mesh(0xe0ae38, null, -75));
+    add(detailRoot, white.mesh(0xe9e7e0, null, -74));
+
+    // 樹木：OSM 行道樹與單株，加上公園、草地內補植
+    const T = GROUND.tree;
+    if (T.length) {
+      const trunkG = new THREE.CylinderGeometry(0.16, 0.24, 2.4, 6);
+      trunkG.translate(0, 1.2, 0);
+      const crownG = new THREE.IcosahedronGeometry(1, 1);
+      const trunk = new THREE.InstancedMesh(trunkG, new THREE.MeshLambertMaterial({
+        color: new THREE.Color(0x5b4634).convertSRGBToLinear() }), T.length);
+      const crown = new THREE.InstancedMesh(crownG, new THREE.MeshStandardMaterial({
+        color: 0xffffff, roughness: 0.9, flatShading: true }), T.length);
+      const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+      const p = new THREE.Vector3(), sc = new THREE.Vector3(), c = new THREE.Color();
+      const rr = mulberry32(99);
+      T.forEach(([x, y, k], idx) => {
+        q.setFromAxisAngle(up, rr() * Math.PI * 2);
+        p.set(x, 0, -y); sc.set(k, k, k);
+        trunk.setMatrixAt(idx, m4.compose(p, q, sc));
+        p.set(x, 3.6 * k, -y); sc.set(2.6 * k, 2.1 * k, 2.6 * k);
+        crown.setMatrixAt(idx, m4.compose(p, q, sc));
+        c.set(0x4b7a37).convertSRGBToLinear().multiplyScalar(0.8 + rr() * 0.4);
+        crown.setColorAt(idx, c);
+      });
+      trunk.instanceMatrix.needsUpdate = crown.instanceMatrix.needsUpdate = true;
+      if (crown.instanceColor) crown.instanceColor.needsUpdate = true;
+      detailRoot.add(trunk); detailRoot.add(crown);
+      tris += T.length * (trunkG.index.count + crownG.attributes.position.count) / 3;
+    }
+    groundRoot.userData.tris = Math.round(tris);
   })();
 
   /* ---------------- 建築：牆（貼圖）＋ 屋頂（水泥） ---------------- */
@@ -896,7 +1112,7 @@
   document.getElementById("reroll").addEventListener("click", () => {
     P.seed = (Math.random() * 1e9) | 0; rebuild(); });
   document.getElementById("showroads").addEventListener("change", (e) => {
-    const r = scene.getObjectByName("roads");
+    const r = scene.getObjectByName("ground-detail");
     if (r) r.visible = e.target.checked; });
   let spinning = true;
   document.getElementById("spin").addEventListener("change", (e) => {

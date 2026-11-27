@@ -5,6 +5,7 @@ build_viewer.py — 把城市資料與磚材貼圖內嵌進 HTML 模板，產出
 模板中的佔位字串會被替換成：
   __CITY_DATA__   data/ncku_city.json   （建築 footprint + 高度 + 道路）
   __SITE_DATA__   data/site.json        （工程機具位置與卡車路線）
+  __GROUND_DATA__ data/ground.json      （程序化地表：路面、標線、場地、樹木）
   __T051C__ …     textures/*.jpg        （轉成 base64 data URI）
 
 產物是完全自足的單一 HTML：離線可開、可直接丟進 GitHub Pages，
@@ -39,6 +40,7 @@ def main():
     p.add_argument("--template", default="templates/city_template.html")
     p.add_argument("--city", default="data/ncku_city.json")
     p.add_argument("--site", default="data/site.json")
+    p.add_argument("--ground", default="data/ground.json")
     p.add_argument("--out", default="docs/index.html")
     a = p.parse_args()
 
@@ -49,12 +51,13 @@ def main():
 
     city = open(rel(a.city), encoding="utf-8").read()
     site = open(rel(a.site), encoding="utf-8").read()
+    ground = open(rel(a.ground), encoding="utf-8").read()
     # 內容會塞進 <script type="application/json">，出現 </script 會提前關閉標籤
-    for name, blob in (("city", city), ("site", site)):
+    for name, blob in (("city", city), ("site", site), ("ground", ground)):
         if "</script" in blob.lower():
             raise SystemExit(f"{name} 資料含有 </script，無法安全內嵌")
 
-    subs = {"__CITY_DATA__": city, "__SITE_DATA__": site}
+    subs = {"__CITY_DATA__": city, "__SITE_DATA__": site, "__GROUND_DATA__": ground}
     subs.update({k: data_uri(rel(v)) for k, v in TEXTURES.items()})
 
     for key, val in subs.items():
@@ -69,6 +72,7 @@ def main():
 
     print(f"建築資料 : {len(city)/1048576:.2f} MB")
     print(f"工區資料 : {len(site)/1024:.1f} KB")
+    print(f"地表資料 : {len(ground)/1024:.0f} KB")
     print(f"貼圖     : {len(TEXTURES)} 張，內嵌為 data URI")
     print(f"輸出     : {a.out}  ({os.path.getsize(out)/1048576:.2f} MB)")
 

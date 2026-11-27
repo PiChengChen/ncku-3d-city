@@ -66,6 +66,29 @@ OSM 已標註 `height` 或 `building:levels` 的建築預設優先採用實測�
 ![推土機](images/04-bulldozer.jpg)
 ![跟車](images/05-truck.jpg)
 
+### 程序化地表
+
+沒有建築的地面依 OSM 的實際資料生成，而不是貼衛星照片：照片會帶浮水印、
+高樓的屋頂和立面會因為不是真正射而印在地面上、街景尺度會糊掉，授權也未確認。
+程序化的做法在任何縮放下都清晰，也能套用到其他地區。
+
+| 圖層 | 依據 |
+|---|---|
+| 柏油路面 | OSM 道路中心線；路寬取 `width` 標籤，主幹道依 `lanes` × 3.2 m 加慢車道推算，否則用道路等級預設值 |
+| 車道標線 | 雙向 ≥4 車道畫雙黃實線、2–3 車道畫黃虛線，車道線為白虛線（4 m 實、6 m 空），路寬 ≥9 m 加路面邊線；單行道不畫黃線 |
+| 斑馬線 | 只畫 OSM 有標記的位置（`footway=crossing` 路徑與 `highway=crossing` 節點），不自行虛構 |
+| 停止線、機車停等區 | 號誌路口的進入方向（右駕，停在行進方向右側）；雙向 ≥4 車道加機車停等區 |
+| 紅線 | 路口前後 10 m 的路緣 |
+| 人行道、步道 | OSM `footway=sidewalk` 與各類步道 |
+| 場地 | 草地、公園、廣場、水域、停車場（自動排雙排停車格）、球場（依 `sport` 上色並畫邊線與中線）、跑道 |
+| 樹木 | OSM 行道樹（`natural=tree_row`）與單株樹；公園與草地內另外程序化補植 |
+| 工區 | 依工區規劃在機具周圍鋪裸土，蓋過路面與標線，工區內不種樹 |
+
+![號誌路口：斑馬線、停止線、紅線、車道線與行道樹](images/07-intersection.jpg)
+
+所有地表圖層都畫在同一個平面上，不寫入深度、依繪製順序由下往上疊。
+若用高度差錯開圖層，2 km 鳥瞰距離下深度精度只有約 0.2 m，幾公分的差距一定會閃爍。
+
 ---
 
 ## 快速開始
@@ -84,6 +107,8 @@ python3 src/build_viewer.py          # → docs/index.html
 
 ```bash
 # 1. 抓 OSM 圖資（分塊請求官方 API，請對公共服務客氣一點）
+#    同時輸出建築道路 data/ncku_osm.json 與地表要素 data/ncku_ground_osm.json
+#    只想更新地表而不動建築與工區時，加 --no-buildings
 python3 src/osm_fetch.py --center 22.9968314,120.2173007 --width 2000 --height 1600
 
 # 2. 擠出量體 + 產生網頁資料（同時輸出 GLB / OBJ / STL）
@@ -92,7 +117,10 @@ python3 src/city3d.py --out out/ncku --json-out data/ncku_city.json
 # 3. 規劃工區與卡車路線
 python3 src/site_plan.py
 
-# 4. 建置檢視器
+# 4. 產生程序化地表（標線、斑馬線、場地、樹木、工區）
+python3 src/ground.py
+
+# 5. 建置檢視器
 python3 src/build_viewer.py
 ```
 
@@ -114,10 +142,11 @@ python3 src/city_brick.py --tex Bricks051 --out out/ncku_brick
 
 ```
 src/
-  osm_fetch.py       從官方 OSM API 抓建築 footprint 與道路
+  osm_fetch.py       從官方 OSM API 抓建築 footprint、道路與地表要素
   city3d.py          高度抽樣、擠出量體、輸出 GLB/OBJ/STL 與網頁資料
   city_brick.py      帶 UV 的擠出，牆面貼紅磚 PBR，輸出內嵌貼圖 GLB
   site_plan.py       工程機具選址與卡車路線規劃
+  ground.py          程序化地表：路面、標線、斑馬線、場地、樹木、工區
   build_viewer.py    把資料與貼圖內嵌進模板，產出單檔檢視器
   fetch_textures.py  下載 ambientCG CC0 貼圖
   gen3d.py           通用的資料驅動 3D 生成器（柱體場 / 曲面），與城市模型獨立
@@ -151,6 +180,10 @@ docs/index.html      建置產物，GitHub Pages 服務的檔案
 - 少數細長「針狀」量體來自 OSM 把圍牆或雨遮標成 `building`，尚未加長寬比過濾
 - GLB 模型不含工程機具，動畫僅存在於網頁檢視器
 - 建築以平屋頂處理，無屋突、斜屋頂或女兒牆細節
+- 標線是依 OSM 的車道數與單行標籤**推算**的，不是實地測量；OSM 沒標車道數的道路用等級預設值。
+  斑馬線位置則全部來自 OSM 標記
+- 公園與草地內的樹木是程序化補植，數量與位置都不是實測；行道樹與單株樹才是 OSM 資料
+- 沒有車道箭頭、路面文字（「慢」「停」等）與分隔島的高差
 
 ## 授權
 
