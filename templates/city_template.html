@@ -70,6 +70,33 @@
 </style>
 
 <div id="stage"></div>
+<button id="compass" type="button" title="點一下轉回北方朝上" aria-label="指北針：北方朝上">
+  <svg viewBox="-50 -50 100 100" width="74" height="74" aria-hidden="true">
+    <circle r="47" fill="rgba(22,27,35,.94)" stroke="#3a4352" stroke-width="1.5"/>
+    <g id="compass-rose">
+      <circle r="38" fill="none" stroke="#2a3140" stroke-width="1"/>
+      <g stroke="#55607a" stroke-width="1.2">
+        <line y1="-38" y2="-32"/><line x1="38" x2="32"/><line y1="38" y2="32"/><line x1="-38" x2="-32"/>
+      </g>
+      <polygon points="0,-30 6.5,0 -6.5,0" fill="#e05a4f"/>
+      <polygon points="0,30 6.5,0 -6.5,0" fill="#d9dee6"/>
+      <circle r="3" fill="#161b23" stroke="#8e9bb0" stroke-width="1"/>
+      <text class="cl" x="0" y="-39" fill="#ff8a7d">北</text>
+      <text class="cl" x="39" y="0" fill="#c4ccd8">東</text>
+      <text class="cl" x="0" y="39" fill="#c4ccd8">南</text>
+      <text class="cl" x="-39" y="0" fill="#c4ccd8">西</text>
+    </g>
+  </svg>
+</button>
+<style>
+#compass{position:fixed;top:14px;right:14px;z-index:3;padding:0;border:0;background:none;
+  cursor:pointer;border-radius:50%;box-shadow:0 6px 22px rgba(0,0,0,.45);line-height:0}
+#compass:focus-visible{outline:2px solid #e08a63;outline-offset:3px}
+#compass svg{display:block}
+#compass text{font:700 12px ui-sans-serif,system-ui,"Noto Sans TC","PingFang TC",sans-serif;
+  text-anchor:middle;dominant-baseline:central;paint-order:stroke;stroke:#161b23;stroke-width:3px}
+@media (max-width:640px){#compass svg{width:58px;height:58px}}
+</style>
 
 <div id="panel">
   <h1>成大周邊 3D 量體</h1>
@@ -1172,6 +1199,40 @@
   }
   addEventListener("resize", resize);
   resize(); rebuild();
+  /* ---- 指北針：依鏡頭的水平朝向（方位角）轉動，與 Google Earth 等地圖的指北針相同 ----
+     鏡頭位於注視點的 (cosθ, ·, sinθ) 方向，朝反方向看；畫面右方 = (sinθ, 0, −cosθ)。
+     正北 = 世界座標 −z，所以北在畫面上偏右 cosθ、偏上 sinθ。
+     不用「把北方向投影到螢幕」的做法：斜視時縱深方向會被透視壓扁，角度會失真。 */
+  const compassBtn = document.getElementById("compass");
+  const compassRose = document.getElementById("compass-rose");
+  const compassLabels = compassRose.querySelectorAll("text.cl");
+  let compassDeg = null;
+  function updateCompass() {
+    const deg = Math.atan2(Math.cos(cam.theta), Math.sin(cam.theta)) * 180 / Math.PI;  // 0° = 北在正上方，順時針為正
+    if (compassDeg !== null && Math.abs(deg - compassDeg) < 0.05) return;
+    compassDeg = deg;
+    compassRose.setAttribute("transform", "rotate(" + deg.toFixed(2) + ")");
+    // 方位字跟著轉到位置上，但字本身保持正立
+    compassLabels.forEach((tx) => tx.setAttribute("transform",
+      "rotate(" + (-deg).toFixed(2) + " " + tx.getAttribute("x") + " " + tx.getAttribute("y") + ")"));
+    const dirs = ["北", "東北", "東", "東南", "南", "西南", "西", "西北"];
+    const up = dirs[Math.round(((-deg % 360) + 360) % 360 / 45) % 8];
+    compassBtn.setAttribute("aria-label", "指北針：畫面上方朝" + up + "，點一下轉回北方朝上");
+  }
+  compassBtn.addEventListener("click", () => {
+    // 北方朝上 = 鏡頭在南、朝北看，也就是 θ = π/2；走最短的角度轉過去
+    spinning = false;
+    const sp = document.getElementById("spin"); if (sp) sp.checked = false;
+    const from = cam.theta;
+    const to = from + (((Math.PI / 2 - from) % (2 * Math.PI) + 3 * Math.PI) % (2 * Math.PI) - Math.PI);
+    const t0 = performance.now();
+    (function turn(now) {
+      const u = Math.min(1, (now - t0) / 450), e = u * u * (3 - 2 * u);
+      cam.theta = from + (to - from) * e;
+      if (u < 1) requestAnimationFrame(turn);
+    })(t0);
+  });
+
   const clock = new THREE.Clock();
   (function loop() {
     requestAnimationFrame(loop);
@@ -1198,6 +1259,7 @@
     for (const g of rings) { g.material.opacity = ro; g.scale.setScalar(rs); }
     apply();
     renderer.render(scene, camera);
+    updateCompass();
   })();
 })();
 </script>
